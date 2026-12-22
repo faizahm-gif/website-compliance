@@ -1,9 +1,15 @@
 """Postgres connection and schema."""
 
+import os
+
 import psycopg
 
 # Not "localhost": on Windows that tries IPv6 first and adds two seconds to every connection.
 DEFAULT_DATABASE_URL = "postgresql://anupalan:anupalan@127.0.0.1:5432/anupalan"
+
+def database_url() -> str:
+    return os.environ.get("ANUPALAN_DATABASE_URL", DEFAULT_DATABASE_URL)
+
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS laws (

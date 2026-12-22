@@ -28,7 +28,7 @@ Citations were confirmed on 2026-12-22 against the gazette text of the Act and t
 
 **Commencement.** The duties behind C1–C6 are not in force yet. G.S.R. 843(E) (for the Act) and r. 1(4) (for the Rules) start them eighteen months after the Gazette of 13 November 2025, which gives 13 May 2027. The notification's PDF was digitally signed on 14 November 2025, so the date could be argued to be a day later. A shorter period for Significant Data Fiduciaries was proposed in January 2026; no notification of it was found.
 
-**Law text.** The stored Rules include the corrections in G.S.R. 892(E) of December 2025. Schedules are not stored. The Removal of Difficulties Order of October 2026, reported to correct ss. 9 and 10, is not applied: no check uses those sections and the official text wasn't checked.
+**Law text.** The version date is stored once per law and applies to all its clauses. Loading a new text replaces the old one, so keeping older versions for past reports is left for later. The stored Rules include the corrections in G.S.R. 892(E) of December 2025. Schedules are not stored. The Removal of Difficulties Order of October 2026, reported to correct ss. 9 and 10, is not applied: no check uses those sections and the official text wasn't checked.
 
 Children's data (s. 9) and retention (s. 8(7)) are out of scope because they can't be verified from outside the site.
 

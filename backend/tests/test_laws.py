@@ -59,6 +59,20 @@ def test_clauses_cited_by_the_v1_checks(clauses, clause_id, ref, heading, wordin
     assert wording in clause["text"].replace("\n", " ")
 
 
+def test_version_notes_say_what_is_in_force_and_what_is_missing(laws):
+    act, rules = laws["dpdp-act-2023"]["versionNote"], laws["dpdp-rules-2025"]["versionNote"]
+    assert "13 November 2026: ss. 6(9) and 27(1)(d)" in act
+    assert "13 November 2026: r. 4" in rules
+    assert "October 2026 order" in act
+
+
+def test_explanations_and_cases_start_on_their_own_line(clauses):
+    for clause_id in ("dpdp-7", "dpdp-9-1", "dpdp-17-1", "dpdp-17-3"):
+        assert "\nExplanation" in clauses[clause_id]["text"], clause_id
+    assert "\nCase 2" in clauses["dpdpr-10-2"]["text"]
+    assert "\n“(j)" in clauses["dpdp-44-3"]["text"]
+
+
 def test_a_sub_section_across_a_page_break_has_no_margin_notes_or_page_headers(clauses):
     text = clauses["dpdp-11-2"]["text"].replace("\n", " ")
     assert text.endswith(

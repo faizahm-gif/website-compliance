@@ -3,7 +3,7 @@ import { Link, NavLink, useLocation, useParams } from "react-router-dom";
 import clsx from "clsx";
 import { ExternalLink } from "lucide-react";
 import { fetchLaws } from "../lib/api";
-import { AREA_LABEL, formatDate } from "../lib/laws";
+import { AREA_LABEL, LAWS, formatDate } from "../lib/laws";
 import type { Law } from "../lib/types";
 import NotFound from "./NotFound";
 
@@ -37,6 +37,18 @@ export default function Library() {
   }
 
   const law = lawId ? laws.find((l) => l.id === lawId) : laws[0];
+  const upcoming = LAWS.find((l) => l.id === lawId);
+  if (!law && upcoming) {
+    return (
+      <div className="mx-auto max-w-6xl px-5 py-12 sm:px-8">
+        <h1 className="text-[2.2rem] font-bold tracking-[-0.03em]">{upcoming.shortName}</h1>
+        <p className="mt-4 max-w-2xl text-ink-soft">
+          Coming soon. This law is not checked yet, so its text is not stored.{" "}
+          <Link to="/laws" className="font-semibold text-indigo-deep underline underline-offset-2">See the stored laws</Link>
+        </p>
+      </div>
+    );
+  }
   if (!law) return <NotFound what="law" />;
 
   return (

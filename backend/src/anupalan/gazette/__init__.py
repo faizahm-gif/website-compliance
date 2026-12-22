@@ -71,10 +71,10 @@ def _join(lines: list[str]) -> str:
     """Undo line wrapping, but keep each list item and illustration on its own line."""
     text = ""
     for line in lines:
-        item = re.match(r"\(\w{1,5}\)|Illustration", line)
+        item = re.match(r"“?\(\w{1,5}\)|Illustration|Explanation|Case \d", line)
         if not text:
             text = line
-        elif item and re.search(r"([;:.,—–-]|\b(and|or))$", text):
+        elif item and re.search(r"([;:.,”—–-]|\b(and|or))$", text):
             text += "\n" + line
         elif re.search(r"\w-$", text):
             text += line

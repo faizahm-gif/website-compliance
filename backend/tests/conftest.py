@@ -1,15 +1,13 @@
-import os
-
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
 from psycopg.conninfo import make_conninfo
 
 from anupalan.api import create_app
-from anupalan.db import DEFAULT_DATABASE_URL
+from anupalan import db
 from anupalan.laws import ingest
 
-SERVER_URL = os.environ.get("ANUPALAN_DATABASE_URL", DEFAULT_DATABASE_URL)
+SERVER_URL = db.database_url()
 TEST_DB = "anupalan_test"
 
 

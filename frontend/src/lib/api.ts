@@ -1,6 +1,6 @@
 /*
- * Scan API. This mock runs scans in the browser with timed steps so the UI
- * can be built before the FastAPI backend exists. Keep the exported function
+ * Backend API. The laws are real. Scans are still a mock that runs in the browser
+ * with timed steps until the backend can run them. Keep the exported function
  * signatures when swapping in real fetch calls to /api.
  */
 import { getClause, getLaw } from "./laws";
