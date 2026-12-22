@@ -6,6 +6,7 @@ from fixture_sites import serve_pages
 from test_scans import DPDP, finish, start
 
 NOTICE = "<h1>Privacy policy</h1><p>We collect your name and phone number to deliver your order.</p>"
+BANNER = "<div>We use cookies to improve this site.</div>"
 SHOP = "<h1>Handmade rugs</h1><p>Woven in Bhadohi.</p>"
 
 
@@ -69,11 +70,14 @@ def test_a_captcha_vendors_policy_is_not_the_sites_own(client):
         {"/": footer('<a href="#">Privacy</a>')},
         {"/": footer('<a href="/p">Privacy</a>'), "/p": "<h1>Page not found</h1>"},
         {"/": footer('<a href="/p">Privacy glass for windows</a>'), "/p": "<h1>Frosted glass</h1>"},
+        {"/": footer('<a href="/p">Privacy</a>'), "/p": f"<h1>Page not found</h1>{BANNER}"},
+        {"/": footer('<a href="/p">Privacy glass</a>'), "/p": "<h1>Privacy glass</h1><p>We use toughened glass.</p>"},
+        {"/": footer('<a href="https://legal.example.com/all">Legal and policies</a>')},
         {"/": footer('<a href="/p">Privacy</a>'), "/p": (302, "/")},
         {"/": ""},
         {"/": '<h1>Just a moment...</h1><p>Checking your browser.</p><a href="https://example.com">Help</a>'},
     ],
-    ids=["button", "pop-up", "soft-404", "product", "redirects-home", "blank", "bot-check"],
+    ids=["button", "pop-up", "soft-404", "product", "soft-404-with-banner", "product-we-use", "policies-elsewhere", "redirects-home", "blank", "bot-check"],
 )
 def test_what_cannot_be_decided_goes_to_review(client, pages):
     assert c1(client, pages) == "unclear"
@@ -84,8 +88,23 @@ def test_a_pop_up_link_is_still_undecided_after_a_redirect_to_another_host(clien
         assert c1(client, {"/": (302, www + "/")}) == "unclear"
 
 
-def test_a_legal_page_that_fails_to_load_leaves_the_check_open(client):
-    assert c1(client, {"/": footer('<a href="/legal">Legal</a>'), "/legal": (500, "Error")}) == "unreachable"
+def test_a_missing_page_with_a_cookie_banner_is_still_missing(client):
+    pages = {"/": footer('<a href="/p">Privacy</a>'), "/p": (404, f"<h1>Page not found</h1>{BANNER}")}
+    assert c1(client, pages) == "finding"
+
+
+@pytest.mark.parametrize("address", ["/legal", "/info/7"])
+def test_a_legal_page_that_fails_to_load_leaves_the_check_open(client, address):
+    assert c1(client, {"/": footer(f'<a href="{address}">Legal</a>'), address: (500, "Error")}) == "unreachable"
+
+
+@pytest.mark.parametrize(
+    "extra",
+    ['<svg width="9" height="9"><a href="/x"><text>x</text></a></svg>', '<p id="s"></p><script>s.textContent = "\\ud83d cut \\0"</script>'],
+    ids=["svg-link", "half-an-emoji"],
+)
+def test_odd_content_does_not_stop_the_scan(client, extra):
+    assert c1(client, {"/": extra + footer('<a href="/p">Privacy</a>'), "/p": NOTICE}) == "passed"
 
 
 def test_a_malformed_link_does_not_stop_the_scan(client):

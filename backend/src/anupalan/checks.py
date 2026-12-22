@@ -15,8 +15,8 @@ from anupalan.contract import (
     PassedCheck,
     Severity,
 )
-from anupalan.crawler import Crawl, Visit
-from anupalan.notice import is_placeholder, is_vendor, leads_to_policies, names_site, reads_as_notice, same_site
+from anupalan.crawler import Crawl, Purpose, Visit
+from anupalan.notice import is_placeholder, is_vendor, names_site, same_site
 
 Outcome = Finding | PassedCheck | NotAssessedCheck
 
@@ -61,7 +61,7 @@ def _is_own_notice(visit: Visit, crawl: Crawl) -> bool:
     return (
         visit.opened
         and visit.final_url != crawl.home.final_url
-        and reads_as_notice(visit.text)
+        and visit.reads_as_notice
         and (same_site(visit.host, crawl.home.host) or names_site(visit.text, crawl.home.host))
     )
 
@@ -95,10 +95,11 @@ def reachable_notice(check: Check, crawl: Crawl) -> Outcome:
         searched = f"the linked privacy page: {broken}"
         fix = "Restore the privacy notice, or point the link to the page where it is now."
     else:
-        unread = [v for v in crawl.visits if not v.opened and not v.is_missing_status and leads_to_policies("", v.url)]
+        policies = [visit for visit in crawl.visits if visit.purpose == Purpose.policies]
+        unread = [visit for visit in policies if not visit.opened and not visit.is_missing_status]
         if unread:
             return check.not_assessed(_why_unread(unread))
-        if crawl.unvisited:
+        if crawl.unvisited_policies:
             return check.not_assessed(NotAssessedReason.unclear)
         searched = "links that mention privacy or data protection, on " + ", ".join(p.label for p in crawl.pages)
         fix = "Publish a privacy notice and link to it from the footer of every page."

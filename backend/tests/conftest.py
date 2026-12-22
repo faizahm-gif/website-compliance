@@ -1,3 +1,5 @@
+import os
+
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
@@ -18,9 +20,11 @@ def database_url(worker_id, testrun_uid):
     """A fresh database on the development Postgres server, separate from the app's own.
 
     Loading the laws is slow, so the first test worker of a run does it once in a
-    template database, and each worker gets a copy.
+    template database, and each worker gets a copy. Runs at the same time need
+    different values of ANUPALAN_TEST_RUN, or they would delete each other's databases.
     """
-    template, name = "anupalan_test_template", f"anupalan_test_{worker_id}"
+    prefix = f"anupalan_test{os.environ.get('ANUPALAN_TEST_RUN', '')}"
+    template, name = f"{prefix}_template", f"{prefix}_{worker_id}"
     with psycopg.connect(SERVER_URL, autocommit=True) as conn:
         conn.execute("SELECT pg_advisory_lock(20231108)")  # Released when the connection closes.
         loaded_by = conn.execute(

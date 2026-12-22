@@ -4,8 +4,10 @@ import asyncio
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
+from enum import StrEnum
 from urllib.parse import urldefrag, urlsplit
 
+from playwright.async_api import BrowserContext
 from playwright.async_api import Error as BrowserError
 from playwright.async_api import Page as BrowserPage
 from playwright.async_api import Request as BrowserRequest
@@ -30,13 +32,30 @@ COLLECT_LINKS = """
       if (!el.matches("a, button, [role=button], [role=link]")) continue;
       const images = [...el.querySelectorAll("img[alt]")].map((img) => img.alt);
       const label = [el.innerText, el.getAttribute("aria-label"), el.title, ...images];
-      found.push({ text: label.filter(Boolean).join(" ").trim(), url: el.href || "", inFooter: footer });
+      const text = label.filter((part) => typeof part === "string").join(" ").trim();
+      // In an SVG, href is an object.
+      found.push({ text, url: typeof el.href === "string" ? el.href : "", inFooter: footer });
     }
   };
   collect(document, false);
   return found;
 }
 """
+
+
+COLLECT_HEADINGS = """
+() => [document.title, ...[...document.querySelectorAll("h1, h2")].map((h) => h.innerText)].join("\\n")
+"""
+
+
+class Purpose(StrEnum):
+    """Why a page is visited, in the order that pages are visited."""
+
+    home = "home"
+    notice = "notice"
+    policies = "policies"
+    """A page likely to link to the notice, such as "Legal" or "Terms"."""
+    footer = "footer"
 
 
 @dataclass(frozen=True)
@@ -52,6 +71,14 @@ class Link:
 
 
 @dataclass(frozen=True)
+class Content:
+    headings: str = ""
+    """The title and main headings."""
+    text: str = ""
+    links: list[Link] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
 class Visit:
     """One attempt to open a page."""
 
@@ -61,10 +88,10 @@ class Visit:
     """Where redirects led."""
     label: str
     """How reports name the page: its path on the scanned site, or its full address elsewhere."""
+    purpose: Purpose
     status: int | None
     """HTTP status, or None when no page was received."""
-    text: str = ""
-    links: list[Link] = field(default_factory=list)
+    content: Content = Content()
     disallowed: bool = False
     """robots.txt rules the page out, so it was not opened."""
 
@@ -73,9 +100,21 @@ class Visit:
         return urlsplit(self.final_url).netloc
 
     @property
+    def text(self) -> str:
+        return self.content.text
+
+    @property
+    def links(self) -> list[Link]:
+        return self.content.links
+
+    @property
+    def reads_as_notice(self) -> bool:
+        return reads_as_notice(self.content.headings, self.content.text)
+
+    @property
     def opened(self) -> bool:
         # Some single-page sites send status 404 with the right page, so a notice counts whatever its status.
-        return self.status is not None and (self.status < 400 or self.is_missing_status and reads_as_notice(self.text))
+        return self.status is not None and (self.status < 400 or self.is_missing_status and self.reads_as_notice)
 
     @property
     def is_missing_status(self) -> bool:
@@ -100,8 +139,8 @@ class Request:
 @dataclass(frozen=True)
 class Crawl:
     visits: list[Visit]
-    unvisited: list[str]
-    """Privacy and policy pages the page limit left out."""
+    unvisited_policies: list[str]
+    """Privacy and policy pages that weren't opened: over the page limit, or on another host."""
     cookies: list[Cookie]
     requests: list[Request]
 
@@ -131,11 +170,16 @@ def _link(raw: dict) -> Link:
             url = urldefrag(raw["url"]).url
     except ValueError:
         pass  # Malformed, as in http://[your-domain]/, so there is nowhere to go.
-    return Link(raw["text"], url, raw["inFooter"])
+    return Link(_clean(raw["text"]), url, raw["inFooter"])
 
 
-async def _read(page: BrowserPage) -> tuple[str, list[Link]]:
-    """The page's text and links, once scripts have stopped changing the text."""
+def _clean(text: str) -> str:
+    """Drop what Postgres can't store: NUL characters and halves of characters."""
+    return text.replace("\0", "").encode("utf-8", "ignore").decode()
+
+
+async def _read(page: BrowserPage) -> Content:
+    """What the page shows, once scripts have stopped changing the text."""
     previous = None
     for _ in range(10):
         text = await page.inner_text("body")
@@ -143,118 +187,132 @@ async def _read(page: BrowserPage) -> tuple[str, list[Link]]:
             break
         previous = text
         await page.wait_for_timeout(250)
-    return text, [_link(raw) for raw in await page.evaluate(COLLECT_LINKS)]
+    return Content(
+        headings=_clean(await page.evaluate(COLLECT_HEADINGS)),
+        text=_clean(text),
+        links=[_link(raw) for raw in await page.evaluate(COLLECT_LINKS)],
+    )
 
 
 class _Queue:
     """Pages still to visit: privacy links first, then pages that lead to policies, then the footer."""
 
     def __init__(self, home: str):
-        self._start = [home]
-        self.notices, self.policies, self.footer = [], [], []
+        self._waiting: dict[Purpose, list[str]] = {purpose: [] for purpose in Purpose}
+        self._waiting[Purpose.home].append(home)
         self._seen = {home}
-        self._opened_as_notice: set[str] = set()
+        self._policies_elsewhere: list[str] = []
 
     def add_from(self, visit: Visit, host: str) -> None:
         self._seen.add(visit.final_url)
         for link in visit.links:
             if not link.url or link.url in self._seen:
                 continue
-            link_host = urlsplit(link.url).netloc
+            purpose = self._purpose(link, visit, host)
+            if purpose:
+                self._waiting[purpose].append(link.url)
+                self._seen.add(link.url)
+
+    def _purpose(self, link: Link, visit: Visit, host: str) -> Purpose | None:
+        link_host = urlsplit(link.url).netloc
+        if same_site(link_host, host):
             if link.is_notice:
-                if not same_site(link_host, host) and not self._may_be_own_notice(visit, link, link_host, host):
-                    continue
-                self.notices.append(link.url)
-            elif not same_site(link_host, host):
-                continue
-            elif leads_to_policies(link.text, link.url):
-                self.policies.append(link.url)
-            elif link.in_footer:
-                self.footer.append(link.url)
-            else:
-                continue
-            self._seen.add(link.url)
+                return Purpose.notice
+            if leads_to_policies(link.text, link.url):
+                return Purpose.policies
+            return Purpose.footer if link.in_footer else None
+        # A site may keep its policies on another host. But a notice links to its suppliers' policies,
+        # and an advert may have "privacy" only in its address.
+        if visit.purpose == Purpose.notice or is_vendor(link_host, host):
+            return None
+        if mentions_privacy(link.text, None):
+            return Purpose.notice
+        if leads_to_policies(link.text, None):
+            self._policies_elsewhere.append(link.url)
+        return None
 
-    def next(self) -> str | None:
-        if self._start:
-            return self._start.pop()
-        if self.notices:
-            address = self.notices.pop(0)
-            self._opened_as_notice.add(address)
-            return address
-        queue = self.policies or self.footer
-        return queue.pop(0) if queue else None
+    def next(self) -> tuple[Purpose, str] | None:
+        for purpose, addresses in self._waiting.items():
+            if addresses:
+                return purpose, addresses.pop(0)
+        return None
 
-    def _may_be_own_notice(self, visit: Visit, link: Link, link_host: str, host: str) -> bool:
-        """Whether to follow a privacy link to another host, where a site may keep its own notice.
-
-        A notice links to its suppliers' policies, and an advert may have "privacy" only in its address.
-        """
-        return visit.url not in self._opened_as_notice and mentions_privacy(link.text, None) and not is_vendor(link_host, host)
+    def unvisited_policies(self) -> list[str]:
+        return self._waiting[Purpose.notice] + self._waiting[Purpose.policies] + self._policies_elsewhere
 
 
 class _Crawler:
-    """One crawl's browser page, and what it has recorded."""
+    """One crawl's browser, and what it has recorded."""
 
-    def __init__(self, page: BrowserPage, robots: Robots, settings: Settings):
-        self._page = page
-        self._robots = robots
+    def __init__(self, context: BrowserContext, settings: Settings):
+        self._context = context
+        self._robots = Robots(context.request, settings)
         self._settings = settings
+        self._page: BrowserPage | None = None
         self._last_request: float | None = None
         self.host: str | None = None
         """The scanned site's host, decided by where the home page's redirects lead."""
+        self.pages_requested = 0
         self.requests: list[Request] = []
-        page.on("request", self._on_request)
+        context.on("request", self._on_request)
 
     def _on_request(self, request: BrowserRequest) -> None:
         if request.url.startswith(("http://", "https://")):
             self.requests.append(Request(request.url, request.resource_type))
 
-    async def visit(self, url: str) -> Visit:
-        first = self.host is None
+    async def visit(self, purpose: Purpose, url: str) -> Visit:
         host = self.host or urlsplit(url).netloc
-        unopened = Visit(url, url, _label(url, host), None)
-        if not self._robots.has_read(url):
-            await self._pause(self._settings.delay_seconds)
-            await self._robots.access(url)
-            self._last_request = time.monotonic()
-        access = await self._robots.access(url)
+        unopened = Visit(url, url, _label(url, host), purpose, None)
+        access = await self._access(url)
         if access != Access.allowed:
             return replace(unopened, disallowed=access == Access.disallowed)
 
-        await self._pause(await self._robots.delay_seconds(url))
+        await self._pause(self._robots.delay_seconds(url))
+        self.pages_requested += 1
         try:
-            visit = await self._open(url, host, first)
+            async with asyncio.timeout(self._settings.visit_timeout_seconds):
+                visit = await self._open(purpose, url, host)
         except BrowserError:
+            return unopened
+        except TimeoutError:
+            self._page = None  # It may never answer again. The browser closes it at the end of the crawl.
             return unopened
         finally:
             self._last_request = time.monotonic()
-        # A redirect may have led to a host with rules of its own.
-        if visit.host != urlsplit(url).netloc and await self._robots.access(visit.final_url) == Access.disallowed:
-            return replace(unopened, disallowed=True)
+        # Where a redirect leads is only known afterwards, so a page that is off limits is dropped unread.
+        access = await self._access(visit.final_url)
+        if access != Access.allowed:
+            return replace(unopened, disallowed=access == Access.disallowed)
         self.host = self.host or visit.host
         return visit
+
+    async def _access(self, url: str) -> Access:
+        if not self._robots.has_loaded(url):
+            await self._pause(self._settings.delay_seconds)
+            await self._robots.load(url)
+            self._last_request = time.monotonic()
+        return self._robots.access(url)
 
     async def _pause(self, seconds: float) -> None:
         if self._last_request is not None:
             await asyncio.sleep(max(0, self._last_request + seconds - time.monotonic()))
 
-    async def _open(self, url: str, host: str, first: bool) -> Visit:
-        page = self._page
+    async def _open(self, purpose: Purpose, url: str, host: str) -> Visit:
+        page = self._page = self._page or await self._context.new_page()
         response = await page.goto(url, wait_until="load", timeout=self._settings.page_timeout_seconds * 1000)
         try:
             await page.wait_for_load_state("networkidle", timeout=3000)
         except BrowserTimeout:
             pass  # Some pages never go quiet. Read what is there.
-        text, links = await _read(page)
-        if first and not any(link.is_notice for link in links):
+        content = await _read(page)
+        if purpose == Purpose.home and not any(link.is_notice for link in content.links):
             # Before believing that the home page has no notice, give a late or lazy footer time to appear.
             await page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
             await page.wait_for_timeout(self._settings.late_content_seconds * 1000)
-            text, links = await _read(page)
+            content = await _read(page)
         final = urldefrag(page.url).url
-        label = _label(final, urlsplit(final).netloc if first else host)
-        return Visit(url, final, label, response.status if response else None, text, links)
+        label = _label(final, urlsplit(final).netloc if purpose == Purpose.home else host)
+        return Visit(url, final, label, purpose, response.status if response else None, content)
 
 
 async def crawl(url: str, settings: Settings, on_visit: Callable[[Visit], Awaitable[None]]) -> Crawl:
@@ -271,16 +329,15 @@ async def crawl(url: str, settings: Settings, on_visit: Callable[[Visit], Awaita
         )
         try:
             context = await browser.new_context(user_agent=USER_AGENT, service_workers="block")
-            crawler = _Crawler(await context.new_page(), Robots(context.request, settings), settings)
-            # Pages that robots.txt rules out are never requested, so they don't use up the limit.
-            while sum(not v.disallowed for v in visits) < settings.max_pages and (address := queue.next()):
-                visit = await crawler.visit(address)
+            crawler = _Crawler(context, settings)
+            while crawler.pages_requested < settings.max_pages and (following := queue.next()):
+                visit = await crawler.visit(*following)
                 visits.append(visit)
                 await on_visit(visit)
                 # Links found on another site lead away from this one.
                 if visit.opened and crawler.host and same_site(visit.host, crawler.host):
                     queue.add_from(visit, crawler.host)
-            cookies = [Cookie(c["name"], c["domain"]) for c in await context.cookies()]
+            cookies = [Cookie(_clean(c["name"]), c["domain"]) for c in await context.cookies()]
         finally:
             await browser.close()
-    return Crawl(visits, queue.notices + queue.policies, cookies, crawler.requests)
+    return Crawl(visits, queue.unvisited_policies(), cookies, crawler.requests)

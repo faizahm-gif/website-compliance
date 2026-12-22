@@ -26,9 +26,9 @@ _PRIVACY = _pattern(
 )
 _ABOUT_PERSONAL_DATA = _pattern(
     r"personal (data|information|details)",
-    r"\bwe (may |do not |don't |will )?(collect|process|use|share|store)\b",
-    r"\b(collect|process|use|share|store)s? your\b",
-    r"your (data|information)\b",
+    r"information (that )?we (may )?collect",
+    r"\b(your|you) (personal |own )?(data|information|details)\b",
+    r"\b(collect|process|use|share|store)s? your (full )?(name|email|e-mail|phone|mobile|address|contact|location)\b",
 )
 _LEADS_TO_POLICIES = _pattern("legal", "polic(y|ies)", "terms", "conditions", "disclaimer")
 _NOT_THE_REAL_PAGE = _pattern(
@@ -53,15 +53,20 @@ def mentions_privacy(link_text: str, url: str | None) -> bool:
     return _found(_PRIVACY, link_text) or _found(_PRIVACY, unquote(urlsplit(url or "").path))
 
 
-def leads_to_policies(link_text: str, url: str) -> bool:
-    return _found(_LEADS_TO_POLICIES, link_text) or _found(_LEADS_TO_POLICIES, urlsplit(url).path)
+def leads_to_policies(link_text: str, url: str | None) -> bool:
+    return _found(_LEADS_TO_POLICIES, link_text) or _found(_LEADS_TO_POLICIES, urlsplit(url or "").path)
 
 
-def reads_as_notice(text: str) -> bool:
-    """Whether a page linked as a privacy notice looks like one, and not like an error page or a product."""
+def reads_as_notice(headings: str, text: str) -> bool:
+    """Whether a page linked as a privacy notice looks like one, and not like an error page or a product.
+
+    Its title or a heading has to say so, because a cookie banner can mention personal data on any page.
+    """
+    if not _found(_PRIVACY, headings):
+        return False
     letters = [c for c in text if c.isalpha()]
     if sum(not c.isascii() for c in letters) > 0.3 * len(letters):
-        return _found(_PRIVACY, text)
+        return True  # The wording below is English only.
     return _found(_ABOUT_PERSONAL_DATA, text)
 
 

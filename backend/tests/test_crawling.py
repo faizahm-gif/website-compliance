@@ -1,6 +1,7 @@
 """How the crawler behaves towards other people's sites, seen from the fixture sites' request logs."""
 
 import re
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -50,6 +51,30 @@ def test_a_failing_robots_file_stops_the_crawl(client):
     result, paths = scan(client, {"/": HOME, "/robots.txt": (503, "busy")})
     assert paths == ["/robots.txt"]
     assert reasons(result)["c1"] == "unreachable"
+
+
+def test_a_robots_file_with_a_byte_order_mark_is_obeyed(client):
+    _, paths = scan(client, {"/": HOME, "/robots.txt": "\ufeffUser-agent: *\nDisallow: /"})
+    assert paths == ["/robots.txt"]
+
+
+def test_a_redirect_into_a_disallowed_page_is_not_read(client):
+    pages = {"/": HOME, "/privacy": (302, "/secret/p"), "/secret/p": NOTICE, "/about": "<h1>About</h1>"}
+    result, _ = scan(client, pages | robots("Disallow: /secret"))
+    assert result["passed"] == [] and reasons(result)["c1"] == "robots"
+
+
+def test_a_redirect_to_a_host_with_a_failing_robots_file_is_not_read(client):
+    with serve_pages({"/": "<h1>Shop</h1><a href='/x'>x</a>", "/robots.txt": (503, "busy")}) as www:
+        result, _ = scan(client, {"/": (302, www + "/")})
+    assert result["findings"] == [] and reasons(result)["c1"] == "unreachable"
+
+
+def test_a_page_that_hangs_the_browser_does_not_hold_up_the_scan(database_url):
+    settings = Settings(allowed_local_hosts=frozenset({"127.0.0.1"}), delay_seconds=0, visit_timeout_seconds=4)
+    trap = '<a href="/x" id="x">x</a><script>Object.defineProperty(x, "title", {get() { while (true); }})</script>'
+    with serve_pages({"/": trap}) as site, TestClient(create_app(database_url, settings)) as client:
+        assert reasons(finish(client, start(client, site)))["c1"] == "unreachable"
 
 
 def test_at_most_ten_pages_are_visited(client):
@@ -120,7 +145,10 @@ def test_only_a_few_scans_run_at_once(database_url):
         with TestClient(create_app(database_url, settings)) as client:
             start(client, first)
             assert requested.wait(20)
-            waiting = client.get(f"/api/scans/{start(client, second)}").json()
-            assert waiting["status"] == "running"
-            assert waiting["agents"][0] == {"agent": "crawler", "status": "queued", "note": "Waiting for another scan to finish"}
+            waiting = start(client, second)
+            deadline = time.monotonic() + 5
+            while "note" not in (crawler := client.get(f"/api/scans/{waiting}").json()["agents"][0]):
+                assert time.monotonic() < deadline
+                time.sleep(0.05)
+            assert crawler == {"agent": "crawler", "status": "queued", "note": "Waiting for another scan to finish"}
             assert second.requests == []

@@ -47,9 +47,11 @@ def resolve_allowed(host: str, settings: Settings) -> list[str]:
 
 def _is_public(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     if isinstance(address, ipaddress.IPv6Address):
+        if address.is_site_local or int(address) < 2**32:  # The second is an outdated form that holds an IPv4 address.
+            return False
         # These forms carry an IPv4 address, which is the one that gets reached.
         inner = address.ipv4_mapped or address.sixtofour
-        if address in ipaddress.ip_network("64:ff9b::/96"):
+        if any(address in ipaddress.ip_network(prefix) for prefix in ("64:ff9b::/96", "::ffff:0:0:0/96")):
             inner = ipaddress.IPv4Address(int(address) & 0xFFFFFFFF)
         if inner:
             return _is_public(inner)

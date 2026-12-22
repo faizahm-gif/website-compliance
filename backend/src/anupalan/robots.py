@@ -26,25 +26,24 @@ class Robots:
         self._settings = settings
         self._rules: dict[str, Protego | None] = {}
 
-    async def access(self, url: str) -> Access:
-        rules = await self._rules_for(url)
+    def has_loaded(self, url: str) -> bool:
+        return self._origin(url) in self._rules
+
+    async def load(self, url: str) -> None:
+        """Fetch the robots.txt of the host of `url`. Needed once per host before asking about its pages."""
+        origin = self._origin(url)
+        self._rules[origin] = await self._fetch(origin + "/robots.txt")
+
+    def access(self, url: str) -> Access:
+        rules = self._rules[self._origin(url)]
         if rules is None:
             return Access.unknown
         return Access.allowed if rules.can_fetch(url, BOT_NAME) else Access.disallowed
 
-    async def delay_seconds(self, url: str) -> float:
-        rules = await self._rules_for(url)
+    def delay_seconds(self, url: str) -> float:
+        rules = self._rules[self._origin(url)]
         asked = (rules.crawl_delay(BOT_NAME) if rules else None) or 0
         return max(self._settings.delay_seconds, min(asked, MAX_CRAWL_DELAY_SECONDS))
-
-    def has_read(self, url: str) -> bool:
-        return self._origin(url) in self._rules
-
-    async def _rules_for(self, url: str) -> Protego | None:
-        origin = self._origin(url)
-        if origin not in self._rules:
-            self._rules[origin] = await self._fetch(origin + "/robots.txt")
-        return self._rules[origin]
 
     async def _fetch(self, url: str) -> Protego | None:
         try:
@@ -52,7 +51,7 @@ class Robots:
             if response.status >= 500:
                 return None
             # Any 4xx status means that there are no rules.
-            return Protego.parse((await response.body()).decode("utf-8", "replace") if response.ok else "")
+            return Protego.parse((await response.body()).decode("utf-8-sig", "replace") if response.ok else "")
         except BrowserError:
             return None
 
