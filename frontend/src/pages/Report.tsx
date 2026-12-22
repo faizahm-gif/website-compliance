@@ -11,10 +11,8 @@ import type { Finding, Law, NotAssessedReason, Scan, Severity } from "../lib/typ
 import FindingEntry from "../components/FindingEntry";
 import DutiesStart from "../components/DutiesStart";
 import Message from "../components/Message";
-import { SEVERITY_BG, SEVERITY_LABEL, SeverityIcon } from "../components/Severity";
+import { SEVERITIES, SEVERITY_BG, SEVERITY_LABEL, SeverityIcon } from "../components/Severity";
 import NotFound from "./NotFound";
-
-const SEVERITIES: Severity[] = ["high", "medium", "low"];
 
 const NOT_ASSESSED_REASON: Record<NotAssessedReason, string> = {
   unclear: "The evidence did not give a clear answer.",
@@ -47,13 +45,11 @@ function exportJson(scan: Scan, laws: Law[], cite: (clauseId: string) => string)
 function SeverityBar({ findings }: { findings: Finding[] }) {
   const total = findings.length;
   return (
-    <div>
-      <div className="flex h-2.5 overflow-hidden rounded-full bg-rule" aria-hidden="true">
-        {SEVERITIES.map((s) => {
-          const n = findings.filter((f) => f.severity === s).length;
-          return n ? <div key={s} className={clsx(SEVERITY_BG[s], "border-r-2 border-surface last:border-0")} style={{ width: `${(n / total) * 100}%` }} /> : null;
-        })}
-      </div>
+    <div className="flex h-2.5 overflow-hidden rounded-full bg-rule" aria-hidden="true">
+      {SEVERITIES.map((s) => {
+        const n = findings.filter((f) => f.severity === s).length;
+        return n ? <div key={s} className={clsx(SEVERITY_BG[s], "border-r-2 border-surface last:border-0")} style={{ width: `${(n / total) * 100}%` }} /> : null;
+      })}
     </div>
   );
 }

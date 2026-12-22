@@ -3,7 +3,7 @@ import { ApiError, fetchScan, watchScan } from "./api";
 import { SAMPLE_SCAN } from "./sample";
 import type { Scan } from "./types";
 
-export type ScanState =
+type ScanState =
   | { status: "loading" }
   | { status: "missing" }
   | { status: "failed"; message: string }

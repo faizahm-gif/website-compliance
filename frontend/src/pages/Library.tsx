@@ -45,8 +45,7 @@ export default function Library() {
     <div className="mx-auto max-w-6xl px-5 py-12 sm:px-8">
       <h1 className="text-[2.2rem] font-bold tracking-[-0.03em]">Laws</h1>
       <p className="mt-1 max-w-2xl text-ink-soft">
-        The texts findings are checked against. Each clause is stored with the date of the version it comes from, and
-        reports say which version they used.
+        The texts findings are checked against, each with the date of the version stored here.
       </p>
 
       <div className="mt-10 grid gap-10 md:grid-cols-[15rem_minmax(0,1fr)]">

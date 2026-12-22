@@ -45,18 +45,32 @@ export async function startScan(url: string): Promise<string> {
   return id;
 }
 
+const RETRY_DELAY = 2000;
+
 /** Calls `onScan` with the whole scan now and after each change. Returns a function that stops. */
 export function watchScan(id: string, onScan: (scan: Scan) => void, onLost: () => void): () => void {
-  const events = new EventSource(`/api/scans/${encodeURIComponent(id)}/events`);
-  events.onmessage = (event) => {
-    const scan: Scan = JSON.parse(event.data);
-    // The stream ends with the scan. Close it, or the browser would reconnect.
-    if (scan.status !== "running") events.close();
-    onScan(scan);
+  let events: EventSource;
+  let retry: number | undefined;
+  function connect() {
+    events = new EventSource(`/api/scans/${encodeURIComponent(id)}/events`);
+    events.onmessage = (event) => {
+      const scan: Scan = JSON.parse(event.data);
+      // The stream ends with the scan. Close it, or the browser would reconnect.
+      if (scan.status !== "running") events.close();
+      onScan(scan);
+    };
+    events.onerror = () => {
+      onLost();
+      // The browser retries a dropped connection, but gives up after an error response,
+      // which is what a proxy sends while the backend restarts.
+      if (events.readyState === EventSource.CLOSED) retry = window.setTimeout(connect, RETRY_DELAY);
+    };
+  }
+  connect();
+  return () => {
+    window.clearTimeout(retry);
+    events.close();
   };
-  // The browser reconnects by itself, and the first message after that clears the warning.
-  events.onerror = onLost;
-  return () => events.close();
 }
 
 const STORAGE_KEY = "anupalan.scan-ids.v1";

@@ -6,8 +6,8 @@ import { formatDate } from "../lib/laws";
 import { SAMPLE_SCAN } from "../lib/sample";
 import { hostOf } from "../lib/url";
 import { usePageTitle } from "../lib/usePageTitle";
-import type { Scan, Severity } from "../lib/types";
-import { SeverityIcon } from "../components/Severity";
+import type { Scan } from "../lib/types";
+import { SEVERITIES, SeverityIcon } from "../components/Severity";
 
 function Counts({ scan }: { scan: Scan }) {
   if (scan.status === "running") return <span className="text-ink-soft">Running</span>;
@@ -18,7 +18,7 @@ function Counts({ scan }: { scan: Scan }) {
   }
   return (
     <span className="flex flex-wrap gap-x-3">
-      {(["high", "medium", "low"] as Severity[]).map((s) => {
+      {SEVERITIES.map((s) => {
         const n = scan.findings.filter((f) => f.severity === s).length;
         return n ? (
           <span key={s} className="inline-flex items-center gap-1.5">

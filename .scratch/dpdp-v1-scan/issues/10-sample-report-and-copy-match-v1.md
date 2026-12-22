@@ -6,9 +6,9 @@ Spec: `../spec.md`
 
 **Blocked by:** 01 Generated types and "needs human review"; 02 Real law text in the library
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] The sample contains only C1-C6 results and cites stored clause text
-- [ ] Reports show law versions and in-force dates, and wording reflects duties not yet in force
-- [ ] No copy promises cookie, accessibility or e-commerce checks as available
-- [ ] Sample clause excerpts are removed from the frontend
+- [x] The sample contains only C1-C6 results and cites stored clause text
+- [x] Reports show law versions and in-force dates, and wording reflects duties not yet in force
+- [x] No copy promises cookie, accessibility or e-commerce checks as available
+- [x] Sample clause excerpts are removed from the frontend

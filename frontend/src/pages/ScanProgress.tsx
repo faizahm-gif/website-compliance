@@ -3,6 +3,7 @@ import { Link, Navigate, useParams } from "react-router-dom";
 import clsx from "clsx";
 import { Check, Minus, X } from "lucide-react";
 import Message from "../components/Message";
+import { AREA_LABEL, AREA_ORDER } from "../lib/laws";
 import type { AgentId, AgentRun, LogLine, Scan } from "../lib/types";
 import { hostOf } from "../lib/url";
 import { usePageTitle } from "../lib/usePageTitle";
@@ -12,14 +13,9 @@ import NotFound from "./NotFound";
 const AGENT_NAME: Record<LogLine["agent"], string> = {
   crawler: "Crawler",
   orchestrator: "Orchestrator",
-  privacy: "Data protection",
-  cookies: "Cookies and tracking",
-  accessibility: "Accessibility",
-  ecommerce: "E-commerce",
+  ...AREA_LABEL,
   report: "Report",
 };
-
-const CHECKERS: AgentId[] = ["privacy", "cookies", "accessibility", "ecommerce"];
 
 function StatusDot({ status }: { status: AgentRun["status"] }) {
   const base = "grid size-6 shrink-0 place-items-center rounded-full";
@@ -96,7 +92,7 @@ function Progress({ scan, connectionLost }: { scan: Scan; connectionLost: boolea
   usePageTitle(`${heading} ${host}`);
   const stages: { title: string; agents: AgentId[] }[] = [
     { title: "Collect evidence", agents: ["crawler"] },
-    { title: "Check each area", agents: CHECKERS },
+    { title: "Check each area", agents: AREA_ORDER },
     { title: "Write the report", agents: ["report"] },
   ];
 
