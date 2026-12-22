@@ -1,17 +1,35 @@
 """Serves the websites in tests/sites on this machine, one port each."""
 
 import threading
+import time
 from contextlib import contextmanager
+from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 SITES = Path(__file__).parent / "sites"
 
 
+@dataclass(frozen=True)
+class Request:
+    path: str
+    user_agent: str
+    at: float
+
+
+class Site(str):
+    """The site's address, with a log of the requests it received."""
+
+    requests: list[Request]
+
+
 @contextmanager
 def _serve(respond):
+    requests: list[Request] = []
+
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
+            requests.append(Request(self.path, self.headers.get("User-Agent", ""), time.monotonic()))
             status, body = respond(self.path)
             location = body if status == 302 else None
             try:
@@ -31,7 +49,9 @@ def _serve(respond):
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        yield f"http://127.0.0.1:{server.server_port}"
+        site = Site(f"http://127.0.0.1:{server.server_port}")
+        site.requests = requests
+        yield site
     finally:
         server.shutdown()
         server.server_close()

@@ -17,6 +17,8 @@ uv run pytest -n 4                                                   # uses its 
 
 Set `ANUPALAN_DATABASE_URL` to use another Postgres server. The tests drop and recreate databases on it whose names start with `anupalan_test`.
 
-To start a scan, `POST /api/scans` with `{"url": "https://example.com", "lawIds": ["dpdp-act-2023", "dpdp-rules-2025"]}`, then read `/api/scans/{id}`. The crawler does not honour robots.txt or pause between pages yet (ticket 05), so only scan sites you may.
+To start a scan, `POST /api/scans` with `{"url": "https://example.com", "lawIds": ["dpdp-act-2023", "dpdp-rules-2025"]}`, then read `/api/scans/{id}`.
+
+The crawler calls itself `AnupalanBot/0.1`, follows robots.txt, waits at least a second between pages and opens at most 10. All its traffic goes through a small proxy inside the backend that refuses private networks (`proxy.py`). At most two scans run at once; others wait.
 
 The gazette PDFs in `src/anupalan/gazette/` come from meity.gov.in; each law's `source_url` in `laws.py` gives the address.

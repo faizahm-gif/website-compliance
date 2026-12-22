@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS scans (
     status text NOT NULL,
     document jsonb NOT NULL
 );
+ALTER TABLE scans ADD COLUMN IF NOT EXISTS evidence jsonb;
 """
 
 

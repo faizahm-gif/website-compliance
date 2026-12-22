@@ -32,12 +32,36 @@ def _is_host_name(host: str) -> bool:
     return all(re.fullmatch(r"[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?", label) for label in ascii_host.rstrip(".").split("."))
 
 
-def is_allowed(url: str, settings: Settings) -> bool:
-    """False for addresses on private, loopback or link-local networks. Blocks on DNS."""
-    if settings.allow_local_sites:
-        return True
+def resolve_allowed(host: str, settings: Settings) -> list[str]:
+    """The IP addresses to use for `host`, IPv4 first. Blocks on DNS.
+
+    Raises PermissionError if any is on a private, loopback or link-local
+    network, and OSError if the host doesn't resolve.
+    """
+    found = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+    addresses = [ipaddress.ip_address(info[4][0]) for info in found]
+    if host not in settings.allowed_local_hosts and not all(_is_public(address) for address in addresses):
+        raise PermissionError(f"{host} is on a private network")
+    return [str(address) for address in sorted(addresses, key=lambda address: address.version)]
+
+
+def _is_public(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if isinstance(address, ipaddress.IPv6Address):
+        # These forms carry an IPv4 address, which is the one that gets reached.
+        inner = address.ipv4_mapped or address.sixtofour
+        if address in ipaddress.ip_network("64:ff9b::/96"):
+            inner = ipaddress.IPv4Address(int(address) & 0xFFFFFFFF)
+        if inner:
+            return _is_public(inner)
+    return address.is_global and not address.is_multicast
+
+
+def is_private(url: str, settings: Settings) -> bool:
+    """Whether `url` leads to a private network. An address that doesn't resolve leads nowhere, so it isn't."""
     try:
-        found = socket.getaddrinfo(urlsplit(url).hostname, None, type=socket.SOCK_STREAM)
+        resolve_allowed(urlsplit(url).hostname or "", settings)
+    except PermissionError:
+        return True
     except (OSError, UnicodeError):
-        return True  # It doesn't resolve, so there is nothing to protect. The scan reports it as unreachable.
-    return all(ipaddress.ip_address(address[4][0]).is_global for address in found)
+        pass
+    return False

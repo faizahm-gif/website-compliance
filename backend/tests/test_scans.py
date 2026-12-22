@@ -99,7 +99,7 @@ def test_empty_optional_fields_are_left_out(client):
 
 
 def test_a_scan_interrupted_by_a_restart_is_marked_failed(database_url):
-    settings = Settings(allow_local_sites=True)
+    settings = Settings(allowed_local_hosts=frozenset({"127.0.0.1"}))
     with serve_hanging_site() as (url, requested):
         with TestClient(create_app(database_url, settings)) as client:
             scan_id = start(client, url)

@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException
 from psycopg_pool import ConnectionPool
 
-from anupalan.addresses import invalid_reason, is_allowed
+from anupalan.addresses import invalid_reason, is_private
 from anupalan.checks import CHECKS
 from anupalan.contract import Law, LawId, Scan, ScanCreated, ScanRequest
 from anupalan.db import create_schema, database_url
@@ -23,6 +23,7 @@ def create_app(url: str | None = None, settings: Settings = Settings()) -> FastA
     pool = ConnectionPool(url or database_url(), open=False)
     store = ScanStore(pool)
     running: set[asyncio.Task[None]] = set()
+    slots = asyncio.Semaphore(settings.max_running_scans)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -52,7 +53,7 @@ def create_app(url: str | None = None, settings: Settings = Settings()) -> FastA
             raise HTTPException(422, "This version checks the DPDP Act 2023 together with the DPDP Rules 2025.")
         if reason := invalid_reason(request.url):
             raise HTTPException(422, reason)
-        if not await asyncio.to_thread(is_allowed, request.url, settings):
+        if await asyncio.to_thread(is_private, request.url, settings):
             raise HTTPException(422, "Only sites on the public internet can be scanned.")
         stored = {clause.id for law in await asyncio.to_thread(laws) for clause in law.clauses}
         if not stored.issuperset(clause_id for check in CHECKS for clause_id in check.clause_ids):
@@ -60,7 +61,7 @@ def create_app(url: str | None = None, settings: Settings = Settings()) -> FastA
 
         scan = new_scan(request.url, request.law_ids)
         await asyncio.to_thread(store.save, scan)
-        task = asyncio.create_task(ScanRun(scan, store, settings).run())
+        task = asyncio.create_task(ScanRun(scan, store, settings).run(slots))
         running.add(task)
         task.add_done_callback(running.discard)
         return ScanCreated(id=scan.id)

@@ -9,6 +9,7 @@ from anupalan import db
 from anupalan.laws import ingest
 from anupalan.settings import Settings
 
+LOCAL = Settings(allowed_local_hosts=frozenset({"127.0.0.1", "localhost"}), delay_seconds=0, max_running_scans=6)
 SERVER_URL = db.database_url()
 
 
@@ -37,5 +38,5 @@ def database_url(worker_id, testrun_uid):
 
 @pytest.fixture
 def client(database_url):
-    with TestClient(create_app(database_url, Settings(allow_local_sites=True))) as client:
+    with TestClient(create_app(database_url, LOCAL)) as client:
         yield client

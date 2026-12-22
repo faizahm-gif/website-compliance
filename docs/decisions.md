@@ -50,8 +50,11 @@ Children's data (s. 9) and retention (s. 8(7)) are out of scope because they can
 | D11 | Orchestration is a plain asyncio pipeline (crawl → classify → checkers in parallel → report) with a pure-function router. LangGraph only when a real loop exists. |
 | D12 | `POST /scans` returns an ID straight away. The scan runs as a background asyncio task that writes status to Postgres, and the UI follows progress over SSE. No Celery or Redis. A scan interrupted by a restart is marked `failed`. |
 | D13 | The LLM runs locally through Ollama (`qwen3:4b` for development, `qwen3:8b` as the candidate) behind a `judge()` interface, with Ollama's JSON-schema output. Hosted LLM APIs come in later versions as another backend of the same interface. Embeddings use local `multilingual-e5-small`. |
-| D14 | The crawler uses Playwright with JavaScript rendering, at most 10 pages per scan, and finds pages through footer links. It obeys robots.txt, waits at least 1 second between requests, and identifies itself as `AnupalanBot/0.1`. |
+| D14 | The crawler uses Playwright with JavaScript rendering, at most 10 pages per scan, and finds pages through footer links. It obeys robots.txt, waits at least 1 second between requests, and identifies itself as `AnupalanBot/0.1`. If robots.txt can't be fetched because of a server error, the site isn't crawled. A longer Crawl-delay is followed, up to 10 seconds. |
 | D15 | Repo layout: `backend/` (uv, Python 3.12), `frontend/`, and a `docker-compose.yml` at the root with Postgres+pgvector, Ollama, the API and the frontend. |
+| D16 | The browser's traffic goes through a filtering proxy inside the backend, which refuses private networks. This covers redirects and everything a page loads. |
+| D17 | At most two scans run at once. Others wait. |
+| D18 | C1 reports a missing notice only when the home page clearly loaded and the search was complete. Anything less certain is not assessed. |
 
 ## Build order
 

@@ -53,6 +53,10 @@ class Check:
         )
 
 
+def _why_unread(visits: list[Visit]) -> NotAssessedReason:
+    return NotAssessedReason.robots if any(v.disallowed for v in visits) else NotAssessedReason.unreachable
+
+
 def _is_own_notice(visit: Visit, crawl: Crawl) -> bool:
     return (
         visit.opened
@@ -66,7 +70,7 @@ def reachable_notice(check: Check, crawl: Crawl) -> Outcome:
     """A finding needs a home page that clearly loaded and a search that was complete."""
     home = crawl.home
     if not home.opened:
-        return check.not_assessed(NotAssessedReason.unreachable)
+        return check.not_assessed(_why_unread([home]))
     if not home.text.strip() or not home.links or is_placeholder(home.text):
         return check.not_assessed(NotAssessedReason.unclear)
 
@@ -85,14 +89,15 @@ def reachable_notice(check: Check, crawl: Crawl) -> Outcome:
     if links:
         missing = [target for target in visited if target.is_missing_status]
         if len(missing) < len(targets):
-            unread = any(not target.opened and not target.is_missing_status for target in visited)
-            return check.not_assessed(NotAssessedReason.unreachable if unread else NotAssessedReason.unclear)
+            unread = [target for target in visited if not target.opened and not target.is_missing_status]
+            return check.not_assessed(_why_unread(unread) if unread else NotAssessedReason.unclear)
         broken = ", ".join(f"{target.label} (error {target.status})" for target in missing)
         searched = f"the linked privacy page: {broken}"
         fix = "Restore the privacy notice, or point the link to the page where it is now."
     else:
-        if any(not v.opened and not v.is_missing_status and leads_to_policies("", v.url) for v in crawl.visits):
-            return check.not_assessed(NotAssessedReason.unreachable)
+        unread = [v for v in crawl.visits if not v.opened and not v.is_missing_status and leads_to_policies("", v.url)]
+        if unread:
+            return check.not_assessed(_why_unread(unread))
         if crawl.unvisited:
             return check.not_assessed(NotAssessedReason.unclear)
         searched = "links that mention privacy or data protection, on " + ", ".join(p.label for p in crawl.pages)

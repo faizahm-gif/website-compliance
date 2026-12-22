@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import secrets
+from collections.abc import Sized
 
 from anupalan.checks import CHECKS
 from anupalan.contract import (
@@ -46,15 +47,22 @@ def new_scan(url: str, law_ids: list[LawId]) -> Scan:
     )
 
 
+def _count(items: Sized, noun: str) -> str:
+    return f"{len(items)} {noun}{'' if len(items) == 1 else 's'}"
+
+
 class ScanRun:
     def __init__(self, scan: Scan, store: ScanStore, settings: Settings):
         self.scan = scan
         self._store = store
         self._settings = settings
 
-    async def run(self) -> None:
+    async def run(self, slots: asyncio.Semaphore) -> None:
         try:
-            await self._run()
+            if slots.locked():
+                await self._agent(AgentId.crawler, AgentStatus.queued, "Waiting for another scan to finish")
+            async with slots:
+                await self._run()
         except Exception:
             logger.exception("Scan %s failed", self.scan.id)
             mark_failed(self.scan, "The scan stopped because of an error in the checker")
@@ -73,8 +81,9 @@ class ScanRun:
     async def _run(self) -> None:
         await self._agent(AgentId.crawler, AgentStatus.running)
         site = await crawl(self.scan.url, self._settings, self._on_visit)
-        count = len(site.pages)
-        await self._agent(AgentId.crawler, AgentStatus.done, f"{count} page{'' if count == 1 else 's'} read")
+        await asyncio.to_thread(self._store.save_evidence, self.scan.id, site)
+        counts = (_count(site.pages, "page"), _count(site.cookies, "cookie"), _count(site.requests, "request"))
+        await self._agent(AgentId.crawler, AgentStatus.done, ", ".join(counts))
 
         await self._agent(AgentId.privacy, AgentStatus.running)
         for check in CHECKS:
@@ -89,8 +98,7 @@ class ScanRun:
                 self.scan.not_assessed.append(outcome)
                 result = "needs human review"
             await self._log(AgentId.privacy, f"{check.title}: {result}")
-        found = len(self.scan.findings)
-        note = f"{found} potential issue{'' if found == 1 else 's'}"
+        note = _count(self.scan.findings, "potential issue")
         if self.scan.not_assessed:
             note += f", {len(self.scan.not_assessed)} to review"
         await self._agent(AgentId.privacy, AgentStatus.done, note)
@@ -103,6 +111,8 @@ class ScanRun:
         if visit.opened:
             self.scan.pages_visited.append(visit.label)
             await self._log(AgentId.crawler, f"Visited {visit.label}")
+        elif visit.disallowed:
+            await self._log(AgentId.crawler, f"Skipped {visit.label}, which robots.txt does not allow")
         else:
             error = f" (error {visit.status})" if visit.status else ""
             await self._log(AgentId.crawler, f"Could not open {visit.label}{error}")
