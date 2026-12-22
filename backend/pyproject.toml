@@ -5,11 +5,16 @@ description = "Website compliance checker: DPDP Act findings with clause citatio
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.168.4",
+    "httpx>=0.28",
+    "huggingface-hub>=1",
+    "numpy>=2",
+    "onnxruntime>=1.20",
     "pdfplumber>=0.11.11",
     "playwright>=1.66.1",
     "protego>=0.7.0",
     "psycopg[binary,pool]>=3.2",
     "pydantic>=2.9",
+    "tokenizers>=0.21,<1",
     "uvicorn>=0.30",
 ]
 

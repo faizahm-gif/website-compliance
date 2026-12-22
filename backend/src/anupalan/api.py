@@ -12,6 +12,7 @@ from anupalan.addresses import invalid_reason, is_private
 from anupalan.checks import CHECKS
 from anupalan.contract import Law, LawId, Scan, ScanCreated, ScanRequest, ScanStatus
 from anupalan.db import create_schema, database_url
+from anupalan.judge import Judge, OllamaJudge
 from anupalan.laws import stored_laws
 from anupalan.pipeline import ScanRun, new_scan
 from anupalan.scans import ScanStore
@@ -22,7 +23,8 @@ PROGRESS_INTERVAL_SECONDS = 0.3
 V1_LAWS = {LawId.dpdp_act_2023, LawId.dpdp_rules_2025}
 
 
-def create_app(url: str | None = None, settings: Settings = Settings()) -> FastAPI:
+def create_app(url: str | None = None, settings: Settings = Settings(), judge: Judge | None = None) -> FastAPI:
+    judge = judge or OllamaJudge(settings)
     pool = ConnectionPool(url or database_url(), open=False)
     store = ScanStore(pool)
     running: set[asyncio.Task[None]] = set()
@@ -58,13 +60,13 @@ def create_app(url: str | None = None, settings: Settings = Settings()) -> FastA
             raise HTTPException(422, reason)
         if await asyncio.to_thread(is_private, request.url, settings):
             raise HTTPException(422, "Only sites on the public internet can be scanned.")
-        stored = {clause.id for law in await asyncio.to_thread(laws) for clause in law.clauses}
-        if not stored.issuperset(clause_id for check in CHECKS for clause_id in check.clause_ids):
+        clauses = {clause.id: clause for law in await asyncio.to_thread(laws) for clause in law.clauses}
+        if not clauses.keys() >= {clause_id for check in CHECKS for clause_id in check.clause_ids}:
             raise HTTPException(503, "The law texts are not loaded. Run `python -m anupalan.laws`.")
 
         scan = new_scan(request.url, request.law_ids)
         await asyncio.to_thread(store.save, scan)
-        task = asyncio.create_task(ScanRun(scan, store, settings).run(slots))
+        task = asyncio.create_task(ScanRun(scan, store, settings, judge, clauses).run(slots))
         running.add(task)
         task.add_done_callback(running.discard)
         return ScanCreated(id=scan.id)

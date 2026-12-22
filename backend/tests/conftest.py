@@ -8,6 +8,7 @@ from psycopg.conninfo import make_conninfo
 
 from anupalan.api import create_app
 from anupalan import db
+from anupalan.judge import Judgement
 from anupalan.laws import ingest
 from anupalan.settings import Settings
 
@@ -40,7 +41,25 @@ def database_url(worker_id, testrun_uid):
     return make_conninfo(SERVER_URL, dbname=name)
 
 
+class FakeJudge:
+    """Stands in for the language model. Tests set `answer`, a function of the question and the passages."""
+
+    def __init__(self):
+        self.answer = lambda question, passages: {"verdict": "present", "quote": " ".join(passages[0].split()[:8])}
+
+    async def judge(self, question, clauses, passages):
+        answer = self.answer(question, passages)
+        if isinstance(answer, Exception):
+            raise answer
+        return Judgement(**{"quote": "", "reason": "Scripted by the test.", **answer})
+
+
 @pytest.fixture
-def client(database_url):
-    with TestClient(create_app(database_url, LOCAL)) as client:
+def judge():
+    return FakeJudge()
+
+
+@pytest.fixture
+def client(database_url, judge):
+    with TestClient(create_app(database_url, LOCAL, judge)) as client:
         yield client

@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from anupalan.api import create_app
 from anupalan.settings import Settings
+from conftest import FakeJudge
 from fixture_sites import serve_hanging_site, serve_pages, serve_site
 from test_scans import finish, scan_site, start
 
@@ -75,7 +76,7 @@ def test_a_redirect_to_a_host_with_a_failing_robots_file_is_not_followed(client)
 def test_a_page_that_hangs_the_browser_does_not_hold_up_the_scan(database_url):
     settings = Settings(allowed_local_hosts=frozenset({"127.0.0.1"}), delay_seconds=0, visit_timeout_seconds=4)
     trap = '<a href="/x" id="x">x</a><script>Object.defineProperty(x, "title", {get() { while (true); }})</script>'
-    with serve_pages({"/": trap}) as site, TestClient(create_app(database_url, settings)) as client:
+    with serve_pages({"/": trap}) as site, TestClient(create_app(database_url, settings, FakeJudge())) as client:
         assert reasons(finish(client, start(client, site)))["c1"] == "unreachable"
 
 
@@ -98,7 +99,7 @@ def test_the_crawler_names_itself_on_every_request(client):
 def test_pages_are_spaced_out_by_default(database_url, rules, delay):
     settings = Settings(allowed_local_hosts=frozenset({"127.0.0.1"}))
     with serve_pages({"/": HOME, "/privacy": NOTICE, "/about": HOME} | robots(rules)) as site:
-        with TestClient(create_app(database_url, settings)) as client:
+        with TestClient(create_app(database_url, settings, FakeJudge())) as client:
             finish(client, start(client, site))
     times = [request.at for request in site.requests if request.path in ("/robots.txt", "/", "/privacy", "/about")]
     assert len(times) == 4
@@ -116,7 +117,7 @@ def test_private_addresses_cannot_be_reached_through_a_public_site(database_url,
             "image": {"/": f'<h1>Shop</h1><img src="{private_url}/a.png"><a href="/x">x</a>'},
             "script": {"/": f'<h1>Shop</h1><a href="/x">x</a><script>fetch("{private_url}/", {{mode: "no-cors"}})</script>'},
         }[route]
-        with serve_pages(pages) as site, TestClient(create_app(database_url, settings)) as client:
+        with serve_pages(pages) as site, TestClient(create_app(database_url, settings, FakeJudge())) as client:
             result = finish(client, start(client, site))
         assert private.requests == []
     assert result["status"] == "complete" and "c1" not in {c["id"] for c in result["passed"]}
@@ -144,7 +145,7 @@ def test_cookies_and_requests_are_recorded_without_findings(client):
 def test_only_a_few_scans_run_at_once(database_url):
     settings = Settings(allowed_local_hosts=frozenset({"127.0.0.1"}), max_running_scans=1)
     with serve_hanging_site() as (first, requested), serve_site("compliant") as second:
-        with TestClient(create_app(database_url, settings)) as client:
+        with TestClient(create_app(database_url, settings, FakeJudge())) as client:
             start(client, first)
             assert requested.wait(20)
             waiting = start(client, second)

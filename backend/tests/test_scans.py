@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from anupalan.api import create_app
 from anupalan.settings import Settings
+from conftest import FakeJudge
 from fixture_sites import serve_hanging_site, serve_redirect, serve_site
 
 DPDP = ["dpdp-act-2023", "dpdp-rules-2025"]
@@ -38,7 +39,7 @@ def test_a_reachable_privacy_notice_passes(client):
     scan = scan_site(client, "compliant")
     assert scan["status"] == "complete"
     assert scan["findings"] == []
-    assert [(c["id"], c["clauseIds"]) for c in scan["passed"]] == [("c1", ["dpdp-5-1"]), ("c6", ["dpdp-6-1"])]
+    assert [(c["id"], c["clauseIds"]) for c in scan["passed"]] == [("c1", ["dpdp-5-1"]), ("c2", ["dpdp-5-1", "dpdpr-3"]), ("c6", ["dpdp-6-1"])]
     assert scan["pagesVisited"] == ["/", "/legal/privacy", "/about"]
     assert scan["finishedAt"] >= scan["startedAt"]
 
@@ -89,9 +90,9 @@ def test_an_unreachable_site_needs_review_and_is_not_called_clean(client):
         pass  # Stopped again, so nothing answers at this address.
     scan = finish(client, start(client, url))
     assert (scan["status"], scan["findings"], scan["passed"]) == ("complete", [], [])
-    assert [(c["id"], c["reason"]) for c in scan["notAssessed"]] == [("c1", "unreachable"), ("c6", "unreachable")]
+    assert [(c["id"], c["reason"]) for c in scan["notAssessed"]] == [("c1", "unreachable"), ("c2", "unreachable"), ("c6", "unreachable")]
     [privacy] = [a for a in scan["agents"] if a["agent"] == "privacy"]
-    assert privacy["note"] == "0 potential issues, 2 to review"
+    assert privacy["note"] == "0 potential issues, 3 to review"
 
 
 def test_empty_optional_fields_are_left_out(client):
@@ -102,11 +103,11 @@ def test_empty_optional_fields_are_left_out(client):
 def test_a_scan_interrupted_by_a_restart_is_marked_failed(database_url):
     settings = Settings(allowed_local_hosts=frozenset({"127.0.0.1"}))
     with serve_hanging_site() as (url, requested):
-        with TestClient(create_app(database_url, settings)) as client:
+        with TestClient(create_app(database_url, settings, FakeJudge())) as client:
             scan_id = start(client, url)
             assert requested.wait(20)
             assert client.get(f"/api/scans/{scan_id}").json()["status"] == "running"
-        with TestClient(create_app(database_url, settings)) as client:
+        with TestClient(create_app(database_url, settings, FakeJudge())) as client:
             scan = client.get(f"/api/scans/{scan_id}").json()
     assert scan["status"] == "failed"
     assert "running" not in {a["status"] for a in scan["agents"]}
@@ -150,6 +151,6 @@ def test_invalid_requests_are_rejected(client, body):
 
 
 def test_local_addresses_are_refused_unless_a_setting_allows_them(database_url):
-    with serve_site("compliant") as url, TestClient(create_app(database_url)) as client:
+    with serve_site("compliant") as url, TestClient(create_app(database_url, judge=FakeJudge())) as client:
         for local in (url, "http://localhost", "http://10.0.0.1", "http://169.254.169.254", "http://[::1]"):
             assert client.post("/api/scans", json={"url": local, "lawIds": DPDP}).status_code == 422, local

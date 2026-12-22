@@ -6,19 +6,23 @@ import secrets
 from collections.abc import Sized
 from itertools import chain, repeat
 
-from anupalan.checks import CHECKS
+from anupalan.checks import CHECKS, own_notices
 from anupalan.contract import (
     AgentId,
     AgentRun,
     AgentStatus,
+    Clause,
     Finding,
     LawId,
     LogLine,
+    NotAssessedReason,
     PassedCheck,
     Scan,
     ScanStatus,
 )
 from anupalan.crawler import Visit, crawl
+from anupalan.judge import Judge, ModelUnavailable
+from anupalan.policy import Policy
 from anupalan.scans import ScanStore, mark_failed, now_ms
 from anupalan.settings import Settings
 
@@ -53,10 +57,12 @@ def _count(items: Sized, noun: str) -> str:
 
 
 class ScanRun:
-    def __init__(self, scan: Scan, store: ScanStore, settings: Settings):
+    def __init__(self, scan: Scan, store: ScanStore, settings: Settings, judge: Judge, clauses: dict[str, Clause]):
         self.scan = scan
         self._store = store
         self._settings = settings
+        self._judge = judge
+        self._clauses = clauses
 
     async def run(self, slots: asyncio.Semaphore) -> None:
         try:
@@ -86,8 +92,17 @@ class ScanRun:
         await self._agent(AgentId.crawler, AgentStatus.done, ", ".join(counts))
 
         await self._agent(AgentId.privacy, AgentStatus.running)
+        policy = Policy(self.scan.id, own_notices(site), self._judge, self._clauses, self._store.pool)
+        if policy.is_found and policy.is_readable:
+            await self._agent(AgentId.privacy, AgentStatus.running, "Reading the privacy notice. This can take a few minutes")
+        model_failed = False
         for check in CHECKS:
-            outcome = check.run(check, site)
+            try:
+                outcome = await check.run(check, site, policy)
+            except ModelUnavailable as error:
+                logger.warning("Scan %s, check %s: %s", self.scan.id, check.id, error)
+                model_failed = True
+                outcome = check.not_assessed(NotAssessedReason.unclear)
             title = check.title
             if isinstance(outcome, Finding):
                 self.scan.findings.append(outcome)
@@ -103,7 +118,10 @@ class ScanRun:
         note = _count(self.scan.findings, "potential issue")
         if self.scan.not_assessed:
             note += f", {len(self.scan.not_assessed)} to review"
-        await self._agent(AgentId.privacy, AgentStatus.done, note)
+        if model_failed:
+            await self._agent(AgentId.privacy, AgentStatus.failed, f"The language model could not be used. {note}")
+        else:
+            await self._agent(AgentId.privacy, AgentStatus.done, note)
 
         self.scan.status = ScanStatus.complete
         self.scan.finished_at = now_ms()

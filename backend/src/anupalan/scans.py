@@ -16,11 +16,11 @@ def now_ms() -> int:
 
 class ScanStore:
     def __init__(self, pool: ConnectionPool):
-        self._pool = pool
+        self.pool = pool
 
     def save(self, scan: Scan) -> None:
         document = scan.model_dump_json(by_alias=True, exclude_none=True)
-        with self._pool.connection() as conn:
+        with self.pool.connection() as conn:
             conn.execute(
                 "INSERT INTO scans (id, status, document) VALUES (%s, %s, %s) "
                 "ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, document = EXCLUDED.document",
@@ -28,17 +28,17 @@ class ScanStore:
             )
 
     def get(self, scan_id: str) -> Scan | None:
-        with self._pool.connection() as conn:
+        with self.pool.connection() as conn:
             row = conn.execute("SELECT document FROM scans WHERE id = %s", (scan_id,)).fetchone()
         return Scan.model_validate(row[0]) if row else None
 
     def save_evidence(self, scan_id: str, crawl: Crawl) -> None:
-        with self._pool.connection() as conn:
+        with self.pool.connection() as conn:
             conn.execute("UPDATE scans SET evidence = %s WHERE id = %s", (Jsonb(asdict(crawl)), scan_id))
 
     def fail_interrupted(self) -> None:
         """Mark scans that were running when the server stopped as failed."""
-        with self._pool.connection() as conn:
+        with self.pool.connection() as conn:
             rows = conn.execute("SELECT document FROM scans WHERE status = %s", (ScanStatus.running,)).fetchall()
         for (document,) in rows:
             scan = Scan.model_validate(document)

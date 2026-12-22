@@ -16,7 +16,7 @@ const EXAMPLE_URL = "yourshop.in";
 const STEPS = [
   { title: "Collect evidence", body: "A crawler opens the home page, then privacy, legal, form and footer links, up to 10 pages. It never fills in or submits a form. It reads each page the way a visitor's browser shows it." },
   { title: "Find the clauses", body: "Each check is tied to fixed clauses of the DPDP Act and Rules, quoted from the official gazette text." },
-  { title: "Run the checks", body: "Fixed rules look for a reachable privacy notice and for consent boxes that are already ticked. If the evidence is not clear enough to decide, the check is marked for human review." },
+  { title: "Run the checks", body: "Fixed rules look for a reachable privacy notice and for consent boxes that are already ticked. A language model running on our own computer reads the notice, and must quote it word for word. If the evidence is not clear enough to decide, the check is marked for human review." },
   { title: "Write the report", body: "Each potential issue comes with its evidence, the clause it relates to and a suggested fix. Anything without a clause to cite is left out." },
 ];
 

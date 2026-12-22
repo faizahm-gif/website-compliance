@@ -1,6 +1,9 @@
-"""The v1 checks. Each has a fixed severity and a fixed list of clauses to cite."""
+"""The v1 checks. Each has a fixed severity and a fixed list of clauses to cite.
 
-from collections.abc import Callable
+Rules decide from the crawl alone. Questions go to the judge, which reads the privacy notice.
+"""
+
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
@@ -18,7 +21,9 @@ from anupalan.contract import (
 )
 from anupalan.crawler import Crawl, Purpose, Visit
 from anupalan.forms import Choice, Doubt, Problem
+from anupalan.judge import Verdict
 from anupalan.notice import is_placeholder, is_vendor, may_mention_personal_data, names_site, same_site
+from anupalan.policy import Policy
 from anupalan.wording import is_latin
 
 Outcome = Finding | PassedCheck | NotAssessedCheck
@@ -31,7 +36,7 @@ class Check:
     """What is true of a site that passes."""
     severity: Severity
     clause_ids: list[str]
-    run: Callable[["Check", Crawl], Outcome]
+    run: Callable[["Check", Crawl, Policy], Awaitable[Outcome]]
     area: Area = Area.privacy
 
     def passed(self, title: str | None = None) -> PassedCheck:
@@ -73,9 +78,16 @@ def _is_own_notice(visit: Visit, crawl: Crawl) -> bool:
     return (
         visit.opened
         and visit.final_url != crawl.home.final_url
+        and not is_vendor(urlsplit(visit.url).netloc, crawl.home.host)
         and visit.reads_as_notice
         and (same_site(visit.host, crawl.home.host) or names_site(visit.text, crawl.home.host))
     )
+
+
+def own_notices(crawl: Crawl) -> list[Visit]:
+    """The site's privacy notices: pages that a link called a notice, and that read like one."""
+    linked = {link.url for page in crawl.pages for link in page.links if link.is_notice}
+    return [v for v in crawl.visits if v.url in linked and _is_own_notice(v, crawl)]
 
 
 def reachable_notice(check: Check, crawl: Crawl) -> Outcome:
@@ -95,7 +107,7 @@ def reachable_notice(check: Check, crawl: Crawl) -> Outcome:
     # A button, or a link back to the home page, may open a pop-up the crawler doesn't see. It has no target.
     targets = {link.url: crawl.visit_to(link.url) if link.url else None for link in links}
     visited = [target for target in targets.values() if target and target is not home]
-    if any(_is_own_notice(target, crawl) for target in visited):
+    if own_notices(crawl):
         return check.passed()
 
     if links:
@@ -219,19 +231,102 @@ def _consent_finding(check: Check, problems: list[_ConsentProblem]) -> Finding:
     )
 
 
+def _by_rule(rule: Callable[[Check, Crawl], Outcome]) -> Callable[[Check, Crawl, Policy], Awaitable[Outcome]]:
+    async def run(check: Check, crawl: Crawl, _: Policy) -> Outcome:
+        return rule(check, crawl)
+
+    return run
+
+
+@dataclass(frozen=True)
+class NoticePart:
+    """One thing a notice has to say. Small models answer one simple question far better than a compound one."""
+
+    question: str
+    searched: str
+    """What was looked for, as the report puts it when nothing was found."""
+    missing_title: str
+    missing: str
+
+
+@dataclass(frozen=True)
+class NoticeReading:
+    """A check the judge decides by reading the privacy notice, one part at a time."""
+
+    topic: str
+    """Ranks the passages of a long notice. All parts share it, so that they read the same passages."""
+    parts: list[NoticePart]
+    all_missing_title: str
+    fix: str
+
+    async def __call__(self, check: Check, crawl: Crawl, policy: Policy) -> Outcome:
+        if not policy.is_found:
+            # The first check has already said why. A missing notice is one finding, not several.
+            outcome = reachable_notice(check, crawl)
+            missing = NotAssessedReason.unreachable
+            return check.not_assessed(outcome.reason if isinstance(outcome, NotAssessedCheck) else missing)
+        if not policy.is_readable:
+            return check.not_assessed(NotAssessedReason.language)
+
+        answers = [(part, await policy.ask(part.question, self.topic, check.clause_ids)) for part in self.parts]
+        gaps = [part for part, answer in answers if answer.verdict == Verdict.absent]
+        if not gaps:
+            is_complete = all(answer.verdict == Verdict.present for _, answer in answers)
+            return check.passed() if is_complete else check.not_assessed(NotAssessedReason.unclear)
+        # What the notice does say comes first, as the place to add what is missing.
+        said = [Evidence(answer.evidence) for _, answer in answers if answer.evidence]
+        unsaid = [Evidence(AbsenceEvidence(kind="absence", url=policy.label, searched=part.searched)) for part in gaps]
+        return check.finding(
+            title=self.all_missing_title if len(gaps) == len(self.parts) > 1 else gaps[0].missing_title,
+            explanation=" ".join(part.missing for part in gaps),
+            evidence=said + unsaid,
+            fix=self.fix,
+            method=CheckMethod.llm,
+        )
+
+
 CHECKS = [
     Check(
         id="c1",
         title="A privacy notice can be reached from the home page",
         severity=Severity.high,
         clause_ids=["dpdp-5-1"],
-        run=reachable_notice,
+        run=_by_rule(reachable_notice),
+    ),
+    Check(
+        id="c2",
+        title="The privacy notice lists the personal data collected and what it is used for",
+        severity=Severity.high,
+        clause_ids=["dpdp-5-1", "dpdpr-3"],
+        run=NoticeReading(
+            topic="the personal data we collect, such as name, email and phone number, and what we use it for",
+            parts=[
+                NoticePart(
+                    question="Does the notice name at least one specific kind of personal data that the site collects, "
+                    "such as name, email address, phone number or payment details?",
+                    searched="the kinds of personal data collected, such as name, email address and phone number",
+                    missing_title="The privacy notice doesn't say what personal data is collected",
+                    missing="The notice doesn't name the kinds of personal data the site collects, so visitors can't "
+                    "know what they are agreeing to share.",
+                ),
+                NoticePart(
+                    question="Does the notice say at least one specific thing that the collected information is used "
+                    "for, such as delivering orders or sending receipts?",
+                    searched="what the information is used for, such as delivering orders, payments and support",
+                    missing_title="The privacy notice doesn't say what personal data is used for",
+                    missing="The notice doesn't say what the site uses personal data for, so visitors can't know what "
+                    "they are agreeing to.",
+                ),
+            ],
+            all_missing_title="The privacy notice doesn't say what personal data is collected or why",
+            fix="List each kind of personal data with its purpose, for example “Phone number: to send delivery updates”.",
+        ),
     ),
     Check(
         id="c6",
         title="Forms that collect personal data have no pre-ticked or bundled consent",
         severity=Severity.high,
         clause_ids=["dpdp-6-1"],
-        run=fair_consent_in_forms,
+        run=_by_rule(fair_consent_in_forms),
     ),
 ]
