@@ -2,13 +2,15 @@
 // Usage: node scripts/gen-types.mjs [--check]
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { compile } from "json-schema-to-typescript";
 
 const OUT = new URL("../src/lib/types.ts", import.meta.url);
+const BACKEND = fileURLToPath(new URL("../../backend", import.meta.url));
 const HEADER = "// Generated from backend/src/anupalan/contract.py by `npm run gen:types`. Do not edit.\n\n";
 
 const schema = JSON.parse(
-  execFileSync("uv", ["run", "--project", "../backend", "python", "-m", "anupalan.schema"], { encoding: "utf8" }),
+  execFileSync("uv", ["run", "--project", BACKEND, "python", "-m", "anupalan.schema"], { encoding: "utf8" }),
 );
 const ts = await compile(schema, "Contract", {
   bannerComment: "",

@@ -10,6 +10,7 @@ Spec: `../spec.md`
 
 - [ ] `POST /api/scans` validates its input, returns an ID at once and runs the scan in the background; unsupported laws are rejected
 - [ ] `GET /api/scans/{id}` returns the scan, or 404
+- [ ] Empty optional fields are left out of responses (`exclude_none`), as the generated types expect
 - [ ] Pages are rendered with JavaScript before they are read, and pages are found through footer links
 - [ ] C1 passes on a compliant fixture site and becomes a high-severity finding, with absence evidence and a stored clause, on a site without a notice
 - [ ] A scan running when the server restarts is marked failed

@@ -9,7 +9,10 @@ import { SeverityIcon } from "../components/Severity";
 
 function Counts({ scan }: { scan: Scan }) {
   if (scan.status === "running") return <span className="text-ink-soft">Running</span>;
-  if (scan.findings.length === 0) return <span className="text-ink-soft">No issues</span>;
+  if (scan.findings.length === 0) {
+    const toReview = scan.notAssessed.length;
+    return <span className="text-ink-soft">{toReview ? `No issues found, ${toReview} to review` : "No issues"}</span>;
+  }
   return (
     <span className="flex flex-wrap gap-x-3">
       {(["high", "medium", "low"] as Severity[]).map((s) => {
