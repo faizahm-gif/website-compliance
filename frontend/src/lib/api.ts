@@ -5,7 +5,13 @@
  */
 import { getClause, getLaw } from "./laws";
 import { SAMPLE_FINDINGS, SAMPLE_NOT_ASSESSED, SAMPLE_PAGES, SAMPLE_PASSED, SAMPLE_URL, DEFAULT_LAWS } from "./sample";
-import type { AgentId, AgentRun, Area, Finding, LawId, LogLine, NotAssessedCheck, Scan } from "./types";
+import type { AgentId, AgentRun, Area, Finding, Law, LawId, LogLine, NotAssessedCheck, Scan } from "./types";
+
+export async function fetchLaws(): Promise<Law[]> {
+  const response = await fetch("/api/laws");
+  if (!response.ok) throw new Error(`GET /api/laws returned ${response.status}`);
+  return response.json();
+}
 
 const STORAGE_KEY = "anupalan.scans.v1";
 const CHECKER_AREA: Partial<Record<AgentId, Area>> = {

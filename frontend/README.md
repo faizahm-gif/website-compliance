@@ -1,6 +1,6 @@
 # Anupalan frontend
 
-React + TypeScript + Tailwind CSS v4 (Vite). This is the UI only. Scans are simulated in the browser by `src/lib/api.ts` until the FastAPI backend exists.
+React + TypeScript + Tailwind CSS v4 (Vite). Scans are still simulated in the browser by `src/lib/api.ts`. The laws pages read from the backend, so start that first (see `backend/README.md`).
 
 ```bash
 npm install
@@ -25,4 +25,4 @@ npm run check:types  # fail if src/lib/types.ts is out of date
 
 `src/lib/api.ts` is the only file that needs to change. Keep its exports (`startScan`, `getScan`, `listScans`, `deleteScan`, `subscribe`) and replace the simulation with calls to `/api` (proxied to `localhost:8000` in `vite.config.ts`), for example a POST to start a scan and Server-Sent Events for progress. Types in `src/lib/types.ts` are generated from the backend's Pydantic contract, so never edit them by hand.
 
-Clause texts in `src/lib/laws.ts` are short sample excerpts for the demo. The real texts should come from the RAG store.
+Clause texts in `src/lib/laws.ts` are short sample excerpts, used only by the simulated scans and the sample report. The laws pages show the stored gazette text from `GET /api/laws`.

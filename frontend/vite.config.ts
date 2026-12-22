@@ -5,7 +5,7 @@ import tailwindcss from "@tailwindcss/vite";
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
-    // Forward API calls to the FastAPI backend once it exists.
-    proxy: { "/api": "http://localhost:8000" },
+    // Forward API calls to the FastAPI backend.
+    proxy: { "/api": "http://127.0.0.1:8000" },
   },
 });

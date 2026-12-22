@@ -3,10 +3,19 @@ name = "anupalan"
 version = "0.1.0"
 description = "Website compliance checker: DPDP Act findings with clause citations"
 requires-python = ">=3.12"
-dependencies = ["pydantic>=2.9"]
+dependencies = [
+    "fastapi>=0.168.4",
+    "pdfplumber>=0.11.11",
+    "psycopg[binary,pool]>=3.2",
+    "pydantic>=2.9",
+    "uvicorn>=0.30",
+]
 
 [dependency-groups]
-dev = ["pytest>=8"]
+dev = [
+    "httpx2>=2.18.1",
+    "pytest>=8",
+]
 
 [build-system]
 requires = ["uv_build>=0.12.7,<0.13.0"]

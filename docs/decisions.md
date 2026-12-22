@@ -13,16 +13,22 @@ Settled in a design review on 2026-12-22. `info.md` describes the idea. This fil
 
 ## v1 checks
 
-Section numbers are provisional. Confirm each one against the official gazette text when the law is ingested.
+Citations were confirmed on 2026-12-22 against the gazette text of the Act and the Rules. They cite whole sub-sections and sub-rules, which is how the law store keeps them; the item in brackets is the part that applies.
 
 | # | Check | Method | Clause |
 |---|---|---|---|
-| C1 | A privacy notice can be reached from the home page | rule | s. 5 |
-| C2 | The notice lists the personal data collected and the purpose | LLM | s. 5(1)(i), plus the Rules notice requirement |
-| C3 | The notice explains how to withdraw consent and exercise rights | LLM | s. 5(1)(ii), s. 6(4), ss. 11–13 |
-| C4 | The notice explains how to complain to the Data Protection Board | LLM | s. 5(1)(iii) |
-| C5 | Contact details are published for a DPO or a person who can answer questions | rule, then LLM | s. 8(9) |
+| C1 | A privacy notice can be reached from the home page | rule | s. 5(1) |
+| C2 | The notice lists the personal data collected and the purpose | LLM | s. 5(1)[(i)], r. 3[(b)] |
+| C3 | The notice explains how to withdraw consent and exercise rights | LLM | s. 5(1)[(ii)], s. 6(4), r. 3[(c)], r. 14(1) |
+| C4 | The notice explains how to complain to the Data Protection Board | LLM | s. 5(1)[(iii)], r. 3[(c)(iii)] |
+| C5 | Contact details are published for a DPO or a person who can answer questions | rule, then LLM | s. 8(9), r. 9 |
 | C6 | Forms collecting personal data have no pre-ticked or bundled consent | rule | s. 6(1) |
+
+**C3's scope.** Section 5(1)(ii) covers only the rights in s. 6(4) (withdrawal) and s. 13 (grievance redressal). The duty to explain how to exercise the other rights comes from r. 3(c)(ii) ("her rights under the Act") and r. 14(1), which has the means of making a request published on the website or app. So C3 cites those rules, not ss. 11–12, which create the rights but don't require a notice to describe them.
+
+**Commencement.** The duties behind C1–C6 are not in force yet. G.S.R. 843(E) (for the Act) and r. 1(4) (for the Rules) start them eighteen months after the Gazette of 13 November 2025, which gives 13 May 2027. The notification's PDF was digitally signed on 14 November 2025, so the date could be argued to be a day later. A shorter period for Significant Data Fiduciaries was proposed in January 2026; no notification of it was found.
+
+**Law text.** The stored Rules include the corrections in G.S.R. 892(E) of December 2025. Schedules are not stored. The Removal of Difficulties Order of October 2026, reported to correct ss. 9 and 10, is not applied: no check uses those sections and the official text wasn't checked.
 
 Children's data (s. 9) and retention (s. 8(7)) are out of scope because they can't be verified from outside the site.
 

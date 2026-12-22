@@ -1,19 +1,42 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Link, NavLink, useLocation, useParams } from "react-router-dom";
 import clsx from "clsx";
 import { ExternalLink } from "lucide-react";
-import { AREA_LABEL, LAWS, formatDate } from "../lib/laws";
+import { fetchLaws } from "../lib/api";
+import { AREA_LABEL, formatDate } from "../lib/laws";
+import type { Law } from "../lib/types";
 import NotFound from "./NotFound";
 
 export default function Library() {
   const { lawId } = useParams();
   const { hash } = useLocation();
-  const law = lawId ? LAWS.find((l) => l.id === lawId) : LAWS[0];
+  const [laws, setLaws] = useState<Law[]>();
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    fetchLaws().then(setLaws, () => setFailed(true));
+  }, []);
 
   useEffect(() => {
     if (hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: "center" });
-  }, [hash, lawId]);
+  }, [hash, lawId, laws]);
 
+  if (failed || !laws?.length) {
+    return (
+      <div className="mx-auto max-w-6xl px-5 py-12 sm:px-8">
+        <h1 className="text-[2.2rem] font-bold tracking-[-0.03em]">Laws</h1>
+        <p role="status" className="mt-4 max-w-2xl text-ink-soft">
+          {failed
+            ? "The law texts could not be loaded. Check that the backend is running, then reload this page."
+            : laws
+              ? "No law texts are stored yet."
+              : "Loading the law texts…"}
+        </p>
+      </div>
+    );
+  }
+
+  const law = lawId ? laws.find((l) => l.id === lawId) : laws[0];
   if (!law) return <NotFound what="law" />;
 
   return (
@@ -27,7 +50,7 @@ export default function Library() {
       <div className="mt-10 grid gap-10 md:grid-cols-[15rem_minmax(0,1fr)]">
         <nav aria-label="Laws">
           <ul className="space-y-1 md:sticky md:top-6">
-            {LAWS.map((l) => (
+            {laws.map((l) => (
               <li key={l.id}>
                 <NavLink
                   to={`/laws/${l.id}`}
@@ -52,7 +75,7 @@ export default function Library() {
             <dt className="text-ink-soft">Applies in</dt>
             <dd>{law.jurisdiction}</dd>
             <dt className="text-ink-soft">Text version</dt>
-            <dd>{formatDate(law.versionDate)}, {law.versionNote.toLowerCase()}</dd>
+            <dd className="max-w-[60ch]">{formatDate(law.versionDate)}. {law.versionNote}</dd>
             <dt className="text-ink-soft">Used for</dt>
             <dd>{law.areas.map((a) => AREA_LABEL[a]).join(", ")}</dd>
           </dl>
@@ -75,12 +98,12 @@ export default function Library() {
                   <p className="font-bold text-indigo-deep">{c.ref}</p>
                   <p className="text-sm text-ink-soft">{c.heading}</p>
                 </div>
-                <p className="max-w-[65ch] font-serif text-[1.05rem] leading-[1.6]">{c.text}</p>
+                <p className="max-w-[65ch] font-serif text-[1.05rem] leading-[1.6] whitespace-pre-line">{c.text}</p>
               </li>
             ))}
           </ul>
           <p className="mt-5 text-sm text-ink-soft">
-            Clause texts here are excerpts. Read the official source for the full, authoritative wording.{" "}
+            Schedules are not included. The official source has the full, authoritative wording.{" "}
             <Link to="/" className="font-semibold text-indigo-deep underline underline-offset-2">Check a site against this law</Link>
           </p>
         </article>
