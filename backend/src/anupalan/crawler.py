@@ -44,7 +44,10 @@ COLLECT_LINKS = """
 
 
 COLLECT_HEADINGS = """
-() => [document.title, ...[...document.querySelectorAll("h1, h2")].map((h) => h.innerText)].join("\\n")
+() => {
+  const shown = [...document.querySelectorAll("h1, h2")].filter((h) => h.checkVisibility({ visibilityProperty: true }));
+  return [document.title, ...shown.map((h) => h.innerText)];
+}
 """
 
 
@@ -72,7 +75,7 @@ class Link:
 
 @dataclass(frozen=True)
 class Content:
-    headings: str = ""
+    headings: list[str] = field(default_factory=list)
     """The title and main headings."""
     text: str = ""
     links: list[Link] = field(default_factory=list)
@@ -188,7 +191,7 @@ async def _read(page: BrowserPage) -> Content:
         previous = text
         await page.wait_for_timeout(250)
     return Content(
-        headings=_clean(await page.evaluate(COLLECT_HEADINGS)),
+        headings=[_clean(heading) for heading in await page.evaluate(COLLECT_HEADINGS)],
         text=_clean(text),
         links=[_link(raw) for raw in await page.evaluate(COLLECT_LINKS)],
     )
@@ -250,6 +253,8 @@ class _Crawler:
         self._settings = settings
         self._page: BrowserPage | None = None
         self._last_request: float | None = None
+        self._refused: Access | None = None
+        """Why the current visit was stopped at a redirect, if it was."""
         self.host: str | None = None
         """The scanned site's host, decided by where the home page's redirects lead."""
         self.pages_requested = 0
@@ -269,17 +274,23 @@ class _Crawler:
 
         await self._pause(self._robots.delay_seconds(url))
         self.pages_requested += 1
+        self._last_request = time.monotonic()
+        self._refused = None
+        visit = None
         try:
             async with asyncio.timeout(self._settings.visit_timeout_seconds):
                 visit = await self._open(purpose, url, host)
         except BrowserError:
-            return unopened
+            pass
         except TimeoutError:
             self._page = None  # It may never answer again. The browser closes it at the end of the crawl.
-            return unopened
         finally:
             self._last_request = time.monotonic()
-        # Where a redirect leads is only known afterwards, so a page that is off limits is dropped unread.
+        if self._refused:
+            return replace(unopened, disallowed=self._refused == Access.disallowed)
+        if not visit:
+            return unopened
+        # Scripts can change a page's address without a request.
         access = await self._access(visit.final_url)
         if access != Access.allowed:
             return replace(unopened, disallowed=access == Access.disallowed)
@@ -297,8 +308,32 @@ class _Crawler:
         if self._last_request is not None:
             await asyncio.sleep(max(0, self._last_request + seconds - time.monotonic()))
 
+    async def _new_page(self) -> BrowserPage:
+        """A page that asks robots.txt before every step of a redirect. Playwright's own routing skips those."""
+        page = await self._context.new_page()
+        devtools = await self._context.new_cdp_session(page)
+        main_frame = (await devtools.send("Page.getFrameTree"))["frameTree"]["frame"]["id"]
+
+        async def on_document(event: dict) -> None:
+            request = {"requestId": event["requestId"]}
+            access = Access.allowed
+            if event["frameId"] == main_frame:
+                access = await self._access(urldefrag(event["request"]["url"]).url)
+            try:
+                if access == Access.allowed:
+                    await devtools.send("Fetch.continueRequest", request)
+                else:
+                    self._refused = access
+                    await devtools.send("Fetch.failRequest", request | {"errorReason": "BlockedByClient"})
+            except BrowserError:
+                pass  # The page has moved on or closed.
+
+        devtools.on("Fetch.requestPaused", on_document)
+        await devtools.send("Fetch.enable", {"patterns": [{"resourceType": "Document", "requestStage": "Request"}]})
+        return page
+
     async def _open(self, purpose: Purpose, url: str, host: str) -> Visit:
-        page = self._page = self._page or await self._context.new_page()
+        page = self._page = self._page or await self._new_page()
         response = await page.goto(url, wait_until="load", timeout=self._settings.page_timeout_seconds * 1000)
         try:
             await page.wait_for_load_state("networkidle", timeout=3000)

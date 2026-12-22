@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import clsx from "clsx";
 import { Check } from "lucide-react";
@@ -25,7 +25,15 @@ export default function NewScan() {
   const [url, setUrl] = useState("");
   const [error, setError] = useState<string>();
   const [starting, setStarting] = useState(false);
+  const isOpen = useRef(false);
   usePageTitle("New scan");
+
+  useEffect(() => {
+    isOpen.current = true;
+    return () => {
+      isOpen.current = false;
+    };
+  }, []);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -37,7 +45,9 @@ export default function NewScan() {
     setError(undefined);
     setStarting(true);
     try {
-      navigate(`/scans/${await startScan(normalised)}`);
+      const id = await startScan(normalised);
+      // Someone who has moved to another page stays there. The scan is in their list.
+      if (isOpen.current) navigate(`/scans/${id}`);
     } catch (e) {
       setError((e as Error).message);
       setStarting(false);

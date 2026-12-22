@@ -60,7 +60,7 @@ export default function Layout() {
       </header>
 
       <main id="main" className="flex-1">
-        <ErrorBoundary key={pathname}>
+        <ErrorBoundary path={pathname}>
           <Outlet />
         </ErrorBoundary>
       </main>

@@ -2,11 +2,16 @@ import { Component, type ReactNode } from "react";
 import Message from "./Message";
 
 /** Shows a message in place of a page that crashed, instead of leaving the screen blank. */
-export default class ErrorBoundary extends Component<{ children: ReactNode }, { crashed: boolean }> {
+export default class ErrorBoundary extends Component<{ path: string; children: ReactNode }, { crashed: boolean }> {
   state = { crashed: false };
 
   static getDerivedStateFromError() {
     return { crashed: true };
+  }
+
+  // Recover on the next page. A `key` would do that too, but it rebuilds every page and loses keyboard focus.
+  componentDidUpdate(previous: { path: string }) {
+    if (this.state.crashed && previous.path !== this.props.path) this.setState({ crashed: false });
   }
 
   render() {

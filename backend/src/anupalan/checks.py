@@ -16,7 +16,7 @@ from anupalan.contract import (
     Severity,
 )
 from anupalan.crawler import Crawl, Purpose, Visit
-from anupalan.notice import is_placeholder, is_vendor, names_site, same_site
+from anupalan.notice import is_placeholder, is_vendor, may_mention_personal_data, names_site, same_site
 
 Outcome = Finding | PassedCheck | NotAssessedCheck
 
@@ -87,7 +87,8 @@ def reachable_notice(check: Check, crawl: Crawl) -> Outcome:
         return check.passed()
 
     if links:
-        missing = [target for target in visited if target.is_missing_status]
+        # Some sites send status 404 with a real page, so what may be a notice isn't called missing.
+        missing = [t for t in visited if t.is_missing_status and not may_mention_personal_data(t.text)]
         if len(missing) < len(targets):
             unread = [target for target in visited if not target.opened and not target.is_missing_status]
             return check.not_assessed(_why_unread(unread) if unread else NotAssessedReason.unclear)

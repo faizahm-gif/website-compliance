@@ -30,6 +30,7 @@ _ABOUT_PERSONAL_DATA = _pattern(
     r"\b(your|you) (personal |own )?(data|information|details)\b",
     r"\b(collect|process|use|share|store)s? your (full )?(name|email|e-mail|phone|mobile|address|contact|location)\b",
 )
+_CONSENT_BANNER = _pattern(r"\byour privacy\b", r"privacy (preference|setting|choice|option)")
 _LEADS_TO_POLICIES = _pattern("legal", "polic(y|ies)", "terms", "conditions", "disclaimer")
 _NOT_THE_REAL_PAGE = _pattern(
     "just a moment",
@@ -57,13 +58,16 @@ def leads_to_policies(link_text: str, url: str | None) -> bool:
     return _found(_LEADS_TO_POLICIES, link_text) or _found(_LEADS_TO_POLICIES, urlsplit(url or "").path)
 
 
-def reads_as_notice(headings: str, text: str) -> bool:
+def reads_as_notice(headings: list[str], text: str) -> bool:
     """Whether a page linked as a privacy notice looks like one, and not like an error page or a product.
 
     Its title or a heading has to say so, because a cookie banner can mention personal data on any page.
     """
-    if not _found(_PRIVACY, headings):
-        return False
+    is_named = any(_found(_PRIVACY, heading) and not _found(_CONSENT_BANNER, heading) for heading in headings)
+    return is_named and may_mention_personal_data(text)
+
+
+def may_mention_personal_data(text: str) -> bool:
     letters = [c for c in text if c.isalpha()]
     if sum(not c.isascii() for c in letters) > 0.3 * len(letters):
         return True  # The wording below is English only.

@@ -52,6 +52,23 @@ def test_a_notice_served_with_a_404_status_is_read(client):
     assert c1(client, {"/": footer('<a href="/p">Privacy</a>'), "/p": (404, NOTICE)}) == "passed"
 
 
+@pytest.mark.parametrize("heading", ["<h3>Privacy policy</h3>", "<div>Privacy policy</div>", "<h1>How we use your information</h1>"])
+def test_a_possible_notice_with_a_404_status_goes_to_review(client, heading):
+    page = heading + "<p>We collect your name and phone number to deliver your order.</p>"
+    assert c1(client, {"/": footer('<a href="/p">Privacy</a>'), "/p": (404, page)}) == "unclear"
+
+
+@pytest.mark.parametrize("status", [200, 404])
+@pytest.mark.parametrize(
+    "heading",
+    ["<h2>We value your privacy</h2>", '<h2 style="display: none">Privacy policy</h2>', "<h2>Privacy Preference Center</h2>"],
+    ids=["banner", "hidden", "preferences"],
+)
+def test_a_consent_banner_does_not_make_a_page_a_notice(client, heading, status):
+    page = f"<h1>Page not found</h1>{heading}<p>We and our partners process personal data.</p>"
+    assert c1(client, {"/": footer('<a href="/p">Privacy</a>'), "/p": (status, page)}) == "unclear"
+
+
 def test_a_notice_hosted_elsewhere_counts_only_when_it_names_the_site(client):
     for text, expected in ((NOTICE + "This is the policy of Localhost.", "passed"), (NOTICE, "unclear")):
         with serve_pages({"/p": text}) as other:

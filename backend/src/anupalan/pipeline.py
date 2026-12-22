@@ -4,6 +4,7 @@ import asyncio
 import logging
 import secrets
 from collections.abc import Sized
+from itertools import chain, repeat
 
 from anupalan.checks import CHECKS
 from anupalan.contract import (
@@ -69,14 +70,13 @@ class ScanRun:
             await self._save_failure()
 
     async def _save_failure(self) -> None:
-        """The database may be what failed, so keep trying for a while. Otherwise the scan would look unfinished."""
-        for delay in (1, 5, 30):
+        """The database may be what failed, so keep trying. Otherwise the scan would look unfinished until a restart."""
+        for delay in chain((1, 5), repeat(30)):
             try:
                 return await self._save()
             except Exception:
                 logger.warning("Could not save the failure of scan %s", self.scan.id)
                 await asyncio.sleep(delay)
-        await self._save()
 
     async def _run(self) -> None:
         await self._agent(AgentId.crawler, AgentStatus.running)

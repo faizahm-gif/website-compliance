@@ -58,15 +58,17 @@ def test_a_robots_file_with_a_byte_order_mark_is_obeyed(client):
     assert paths == ["/robots.txt"]
 
 
-def test_a_redirect_into_a_disallowed_page_is_not_read(client):
+def test_a_redirect_into_a_disallowed_page_is_not_followed(client):
     pages = {"/": HOME, "/privacy": (302, "/secret/p"), "/secret/p": NOTICE, "/about": "<h1>About</h1>"}
-    result, _ = scan(client, pages | robots("Disallow: /secret"))
+    result, paths = scan(client, pages | robots("Disallow: /secret"))
+    assert "/secret/p" not in paths and "/about" in paths
     assert result["passed"] == [] and reasons(result)["c1"] == "robots"
 
 
-def test_a_redirect_to_a_host_with_a_failing_robots_file_is_not_read(client):
+def test_a_redirect_to_a_host_with_a_failing_robots_file_is_not_followed(client):
     with serve_pages({"/": "<h1>Shop</h1><a href='/x'>x</a>", "/robots.txt": (503, "busy")}) as www:
         result, _ = scan(client, {"/": (302, www + "/")})
+        assert [request.path for request in www.requests] == ["/robots.txt"]
     assert result["findings"] == [] and reasons(result)["c1"] == "unreachable"
 
 
