@@ -44,7 +44,7 @@ def test_a_disallowed_notice_is_not_opened_or_reported_missing(client):
 def test_rules_for_other_crawlers_do_not_apply(client):
     rules = "User-agent: OtherBot\nDisallow: /\n\nUser-agent: AnupalanBot\nAllow: /\n"
     result, _ = scan(client, {"/": HOME, "/privacy": NOTICE, "/robots.txt": rules})
-    assert [c["id"] for c in result["passed"]] == ["c1"]
+    assert "c1" in {c["id"] for c in result["passed"]}
 
 
 def test_a_failing_robots_file_stops_the_crawl(client):
@@ -62,7 +62,7 @@ def test_a_redirect_into_a_disallowed_page_is_not_followed(client):
     pages = {"/": HOME, "/privacy": (302, "/secret/p"), "/secret/p": NOTICE, "/about": "<h1>About</h1>"}
     result, paths = scan(client, pages | robots("Disallow: /secret"))
     assert "/secret/p" not in paths and "/about" in paths
-    assert result["passed"] == [] and reasons(result)["c1"] == "robots"
+    assert reasons(result)["c1"] == "robots"
 
 
 def test_a_redirect_to_a_host_with_a_failing_robots_file_is_not_followed(client):
@@ -119,7 +119,7 @@ def test_private_addresses_cannot_be_reached_through_a_public_site(database_url,
         with serve_pages(pages) as site, TestClient(create_app(database_url, settings)) as client:
             result = finish(client, start(client, site))
         assert private.requests == []
-    assert result["status"] == "complete" and result["passed"] == []
+    assert result["status"] == "complete" and "c1" not in {c["id"] for c in result["passed"]}
 
 
 def test_other_companies_are_not_visited(client):
@@ -130,7 +130,7 @@ def test_other_companies_are_not_visited(client):
         result, _ = scan(client, {"/": HOME + advert, "/privacy": notice, "/about": "<h1>About</h1>"})
         assert other.requests == []
     assert result["pagesVisited"] == ["/", "/privacy", "/about"]
-    assert [c["id"] for c in result["passed"]] == ["c1"]
+    assert "c1" in {c["id"] for c in result["passed"]}
 
 
 def test_cookies_and_requests_are_recorded_without_findings(client):

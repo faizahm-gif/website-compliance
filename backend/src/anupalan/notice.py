@@ -32,6 +32,9 @@ _ABOUT_PERSONAL_DATA = _pattern(
 )
 _CONSENT_BANNER = _pattern(r"\byour privacy\b", r"privacy (preference|setting|choice|option)")
 _LEADS_TO_POLICIES = _pattern("legal", "polic(y|ies)", "terms", "conditions", "disclaimer")
+_LEADS_TO_FORM = _pattern(
+    r"\b(sign[ -]?up|sign[ -]?in|log[ -]?in|register|create (an )?account|contact|enquir(y|e)|inquir(y|e)|checkout|subscribe|get in touch)\b"
+)
 _NOT_THE_REAL_PAGE = _pattern(
     "just a moment",
     "checking your browser",
@@ -56,6 +59,10 @@ def mentions_privacy(link_text: str, url: str | None) -> bool:
 
 def leads_to_policies(link_text: str, url: str | None) -> bool:
     return _found(_LEADS_TO_POLICIES, link_text) or _found(_LEADS_TO_POLICIES, urlsplit(url or "").path)
+
+
+def leads_to_form(link_text: str) -> bool:
+    return _found(_LEADS_TO_FORM, link_text)
 
 
 def reads_as_notice(headings: list[str], text: str) -> bool:

@@ -8,6 +8,7 @@ from anupalan.contract import (
     AbsenceEvidence,
     Area,
     CheckMethod,
+    ElementEvidence,
     Evidence,
     Finding,
     NotAssessedCheck,
@@ -16,6 +17,7 @@ from anupalan.contract import (
     Severity,
 )
 from anupalan.crawler import Crawl, Purpose, Visit
+from anupalan.forms import Doubt, Problem
 from anupalan.notice import is_placeholder, is_vendor, may_mention_personal_data, names_site, same_site
 
 Outcome = Finding | PassedCheck | NotAssessedCheck
@@ -31,22 +33,22 @@ class Check:
     run: Callable[["Check", Crawl], Outcome]
     area: Area = Area.privacy
 
-    def passed(self) -> PassedCheck:
-        return PassedCheck(id=self.id, area=self.area, title=self.title, clause_ids=self.clause_ids)
+    def passed(self, title: str | None = None) -> PassedCheck:
+        return PassedCheck(id=self.id, area=self.area, title=title or self.title, clause_ids=self.clause_ids)
 
     def not_assessed(self, reason: NotAssessedReason) -> NotAssessedCheck:
         return NotAssessedCheck(
             id=self.id, area=self.area, title=self.title, clause_ids=self.clause_ids, reason=reason
         )
 
-    def finding(self, *, title: str, explanation: str, evidence: Evidence, fix: str, method: CheckMethod) -> Finding:
+    def finding(self, *, title: str, explanation: str, evidence: list[Evidence], fix: str, method: CheckMethod) -> Finding:
         return Finding(
             id=self.id,
             area=self.area,
             severity=self.severity,
             title=title,
             explanation=explanation,
-            evidence=[evidence],
+            evidence=evidence,
             clause_ids=self.clause_ids,
             fix=fix,
             method=method,
@@ -55,6 +57,15 @@ class Check:
 
 def _why_unread(visits: list[Visit]) -> NotAssessedReason:
     return NotAssessedReason.robots if any(v.disallowed for v in visits) else NotAssessedReason.unreachable
+
+
+def _why_home_is_unread(home: Visit) -> NotAssessedReason | None:
+    """Without a home page that clearly loaded, no check can say anything about the site."""
+    if not home.opened:
+        return _why_unread([home])
+    if not home.text.strip() or is_placeholder(home.text):
+        return NotAssessedReason.unclear
+    return None
 
 
 def _is_own_notice(visit: Visit, crawl: Crawl) -> bool:
@@ -69,9 +80,9 @@ def _is_own_notice(visit: Visit, crawl: Crawl) -> bool:
 def reachable_notice(check: Check, crawl: Crawl) -> Outcome:
     """A finding needs a home page that clearly loaded and a search that was complete."""
     home = crawl.home
-    if not home.opened:
-        return check.not_assessed(_why_unread([home]))
-    if not home.text.strip() or not home.links or is_placeholder(home.text):
+    if reason := _why_home_is_unread(home):
+        return check.not_assessed(reason)
+    if not home.links:
         return check.not_assessed(NotAssessedReason.unclear)
 
     links = [
@@ -108,10 +119,72 @@ def reachable_notice(check: Check, crawl: Crawl) -> Outcome:
         title="No privacy notice can be reached from the home page",
         explanation="Visitors can't find out what personal data the site collects or why. From 13 May 2027, a request "
         "for consent to use personal data has to come with a notice that says so.",
-        evidence=Evidence(AbsenceEvidence(kind="absence", url=home.label, searched=searched)),
+        evidence=[Evidence(AbsenceEvidence(kind="absence", url=home.label, searched=searched))],
         fix=fix,
         method=CheckMethod.rule,
     )
+
+
+MAX_EVIDENCE = 5
+
+
+def fair_consent_in_forms(check: Check, crawl: Crawl) -> Outcome:
+    if reason := _why_home_is_unread(crawl.home):
+        return check.not_assessed(reason)
+    forms = [
+        (page, form)
+        for page in crawl.pages
+        if same_site(page.host, crawl.home.host)
+        for form in page.content.forms
+        if form.collects_personal_data
+    ]
+    if not forms:
+        return check.passed("No form that collects personal data was found on the pages visited")
+
+    judged = [(page, choice, result) for page, form in forms for choice, result in form.judge()]
+    # A newsletter form is often on every page, so report each distinct choice where it was first seen.
+    problems: dict[str, tuple[Visit, Problem, str]] = {}
+    for page, choice, result in judged:
+        if isinstance(result, Problem):
+            problems.setdefault(choice.snippet, (page, result, choice.selector))
+    if not problems:
+        doubts = {result for _, _, result in judged}
+        if Doubt.language in doubts:
+            return check.not_assessed(NotAssessedReason.language)
+        return check.not_assessed(NotAssessedReason.unclear) if doubts else check.passed()
+
+    title, explanation, fix = _CONSENT_PROBLEMS[frozenset(problem for _, problem, _ in problems.values())]
+    return check.finding(
+        title=title,
+        explanation=f"{explanation} Consent has to be specific and given by a clear action.",
+        evidence=[
+            Evidence(ElementEvidence(kind="element", url=page.label, selector=selector, snippet=snippet, count=1))
+            for snippet, (page, _, selector) in list(problems.items())[:MAX_EVIDENCE]
+        ],
+        fix=fix,
+        method=CheckMethod.rule,
+    )
+
+
+_PRE_TICKED = (
+    "A consent box is already ticked",
+    "Visitors agree unless they notice the choice and change it.",
+    "Leave consent boxes unticked, so that visitors tick them themselves.",
+)
+_BUNDLED = (
+    "Agreeing to the terms also means agreeing to marketing",
+    "Visitors can't accept the terms without also agreeing to marketing messages.",
+    "Ask for consent to marketing in a separate, unticked box that visitors can leave empty.",
+)
+_CONSENT_PROBLEMS = {
+    frozenset({Problem.pre_ticked}): _PRE_TICKED,
+    frozenset({Problem.bundled}): _BUNDLED,
+    frozenset(Problem): (
+        "Forms use pre-ticked and bundled consent",
+        f"{_PRE_TICKED[1]} {_BUNDLED[1]}",
+        f"{_PRE_TICKED[2]} {_BUNDLED[2]}",
+    ),
+}
 
 
 CHECKS = [
@@ -121,5 +194,12 @@ CHECKS = [
         severity=Severity.high,
         clause_ids=["dpdp-5-1"],
         run=reachable_notice,
+    ),
+    Check(
+        id="c6",
+        title="Forms that collect personal data have no pre-ticked or bundled consent",
+        severity=Severity.high,
+        clause_ids=["dpdp-6-1"],
+        run=fair_consent_in_forms,
     ),
 ]

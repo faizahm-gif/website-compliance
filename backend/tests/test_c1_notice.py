@@ -15,9 +15,11 @@ def c1(client, pages, host="127.0.0.1"):
     with serve_pages(pages) as url:
         scan = finish(client, start(client, url.replace("127.0.0.1", host)))
     assert scan["status"] == "complete", scan["log"]
-    [outcome] = scan["findings"] + scan["passed"] + scan["notAssessed"]
-    assert outcome["id"] == "c1"
-    return "finding" if scan["findings"] else "passed" if scan["passed"] else outcome["reason"]
+    for outcome in ("findings", "passed", "notAssessed"):
+        for check in scan[outcome]:
+            if check["id"] == "c1":
+                return {"findings": "finding", "passed": "passed"}.get(outcome) or check["reason"]
+    raise AssertionError("C1 has no outcome")
 
 
 def footer(links):

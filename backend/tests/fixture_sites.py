@@ -15,6 +15,7 @@ class Request:
     path: str
     user_agent: str
     at: float
+    method: str
 
 
 class Site(str):
@@ -29,7 +30,7 @@ def _serve(respond):
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
-            requests.append(Request(self.path, self.headers.get("User-Agent", ""), time.monotonic()))
+            requests.append(Request(self.path, self.headers.get("User-Agent", ""), time.monotonic(), self.command))
             status, body = respond(self.path)
             location = body if status == 302 else None
             try:
@@ -41,6 +42,8 @@ def _serve(respond):
                 self.wfile.write(body)
             except ConnectionError:
                 pass  # The crawler went away, as it does when a scan is interrupted.
+
+        do_POST = do_GET
 
         def log_message(self, *args):
             pass

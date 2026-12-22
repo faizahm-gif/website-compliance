@@ -38,7 +38,7 @@ def test_a_reachable_privacy_notice_passes(client):
     scan = scan_site(client, "compliant")
     assert scan["status"] == "complete"
     assert scan["findings"] == []
-    assert [(c["id"], c["clauseIds"]) for c in scan["passed"]] == [("c1", ["dpdp-5-1"])]
+    assert [(c["id"], c["clauseIds"]) for c in scan["passed"]] == [("c1", ["dpdp-5-1"]), ("c6", ["dpdp-6-1"])]
     assert scan["pagesVisited"] == ["/", "/legal/privacy", "/about"]
     assert scan["finishedAt"] >= scan["startedAt"]
 
@@ -50,7 +50,7 @@ def test_a_missing_privacy_notice_is_a_cited_high_severity_finding(client):
     assert [e["kind"] for e in finding["evidence"]] == ["absence"]
     stored = {c["id"] for law in client.get("/api/laws").json() for c in law["clauses"]}
     assert finding["clauseIds"] == ["dpdp-5-1"] and set(finding["clauseIds"]) <= stored
-    assert scan["passed"] == []
+    assert "c1" not in {c["id"] for c in scan["passed"]}
 
 
 def test_a_notice_link_to_a_missing_page_is_a_finding_that_names_the_page(client):
@@ -63,7 +63,7 @@ def test_a_notice_link_to_a_missing_page_is_a_finding_that_names_the_page(client
 def test_pages_built_by_javascript_are_rendered_before_reading(client):
     scan = scan_site(client, "js-notice")
     assert scan["findings"] == []
-    assert [c["id"] for c in scan["passed"]] == ["c1"]
+    assert "c1" in {c["id"] for c in scan["passed"]}
 
 
 def test_a_site_that_redirects_to_another_host_is_crawled_there(client):
@@ -89,9 +89,9 @@ def test_an_unreachable_site_needs_review_and_is_not_called_clean(client):
         pass  # Stopped again, so nothing answers at this address.
     scan = finish(client, start(client, url))
     assert (scan["status"], scan["findings"], scan["passed"]) == ("complete", [], [])
-    assert [(c["id"], c["reason"]) for c in scan["notAssessed"]] == [("c1", "unreachable")]
+    assert [(c["id"], c["reason"]) for c in scan["notAssessed"]] == [("c1", "unreachable"), ("c6", "unreachable")]
     [privacy] = [a for a in scan["agents"] if a["agent"] == "privacy"]
-    assert privacy["note"] == "0 potential issues, 1 to review"
+    assert privacy["note"] == "0 potential issues, 2 to review"
 
 
 def test_empty_optional_fields_are_left_out(client):

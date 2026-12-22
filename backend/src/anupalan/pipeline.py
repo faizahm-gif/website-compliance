@@ -88,16 +88,18 @@ class ScanRun:
         await self._agent(AgentId.privacy, AgentStatus.running)
         for check in CHECKS:
             outcome = check.run(check, site)
+            title = check.title
             if isinstance(outcome, Finding):
                 self.scan.findings.append(outcome)
                 result = "potential issue"
             elif isinstance(outcome, PassedCheck):
                 self.scan.passed.append(outcome)
+                title = outcome.title  # It may say that there was nothing to check.
                 result = "passed"
             else:
                 self.scan.not_assessed.append(outcome)
                 result = "needs human review"
-            await self._log(AgentId.privacy, f"{check.title}: {result}")
+            await self._log(AgentId.privacy, f"{title}: {result}")
         note = _count(self.scan.findings, "potential issue")
         if self.scan.not_assessed:
             note += f", {len(self.scan.not_assessed)} to review"

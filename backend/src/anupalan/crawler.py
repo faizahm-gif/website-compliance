@@ -14,7 +14,8 @@ from playwright.async_api import Request as BrowserRequest
 from playwright.async_api import TimeoutError as BrowserTimeout
 from playwright.async_api import async_playwright
 
-from anupalan.notice import is_vendor, leads_to_policies, mentions_privacy, reads_as_notice, same_site
+from anupalan.forms import COLLECT_FORMS, Form
+from anupalan.notice import is_vendor, leads_to_form, leads_to_policies, mentions_privacy, reads_as_notice, same_site
 from anupalan.proxy import filtering_proxy
 from anupalan.robots import BOT_NAME, Access, Robots
 from anupalan.settings import Settings
@@ -58,6 +59,8 @@ class Purpose(StrEnum):
     notice = "notice"
     policies = "policies"
     """A page likely to link to the notice, such as "Legal" or "Terms"."""
+    form = "form"
+    """A page likely to ask for personal data, such as "Sign up" or "Contact"."""
     footer = "footer"
 
 
@@ -79,6 +82,7 @@ class Content:
     """The title and main headings."""
     text: str = ""
     links: list[Link] = field(default_factory=list)
+    forms: list[Form] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -181,6 +185,17 @@ def _clean(text: str) -> str:
     return text.replace("\0", "").encode("utf-8", "ignore").decode()
 
 
+def _clean_all(value):
+    """`_clean` every text in lists and dictionaries from the browser."""
+    if isinstance(value, str):
+        return _clean(value)
+    if isinstance(value, list):
+        return [_clean_all(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _clean_all(item) for key, item in value.items()}
+    return value
+
+
 async def _read(page: BrowserPage) -> Content:
     """What the page shows, once scripts have stopped changing the text."""
     previous = None
@@ -194,11 +209,12 @@ async def _read(page: BrowserPage) -> Content:
         headings=[_clean(heading) for heading in await page.evaluate(COLLECT_HEADINGS)],
         text=_clean(text),
         links=[_link(raw) for raw in await page.evaluate(COLLECT_LINKS)],
+        forms=[Form.read(raw) for raw in _clean_all(await page.evaluate(COLLECT_FORMS))],
     )
 
 
 class _Queue:
-    """Pages still to visit: privacy links first, then pages that lead to policies, then the footer."""
+    """Pages still to visit: privacy links first, then pages that lead to policies, then forms, then the footer."""
 
     def __init__(self, home: str):
         self._waiting: dict[Purpose, list[str]] = {purpose: [] for purpose in Purpose}
@@ -223,6 +239,8 @@ class _Queue:
                 return Purpose.notice
             if leads_to_policies(link.text, link.url):
                 return Purpose.policies
+            if leads_to_form(link.text):
+                return Purpose.form
             return Purpose.footer if link.in_footer else None
         # A site may keep its policies on another host. But a notice links to its suppliers' policies,
         # and an advert may have "privacy" only in its address.
