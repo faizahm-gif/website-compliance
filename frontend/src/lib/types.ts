@@ -137,3 +137,10 @@ export interface Scan {
   notAssessed: NotAssessedCheck[];
   isSample?: boolean;
 }
+export interface ScanCreated {
+  id: string;
+}
+export interface ScanRequest {
+  url: string;
+  lawIds: LawId[];
+}

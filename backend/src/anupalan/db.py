@@ -31,6 +31,11 @@ CREATE TABLE IF NOT EXISTS clauses (
     heading text NOT NULL,
     text text NOT NULL
 );
+CREATE TABLE IF NOT EXISTS scans (
+    id text PRIMARY KEY,
+    status text NOT NULL,
+    document jsonb NOT NULL
+);
 """
 
 

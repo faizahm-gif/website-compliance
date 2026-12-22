@@ -193,4 +193,13 @@ class Scan(Model):
     is_sample: bool | None = None
 
 
-CONTRACT_MODELS: list[type[BaseModel]] = [Law, Scan]
+class ScanRequest(Model):
+    url: str
+    law_ids: list[LawId]
+
+
+class ScanCreated(Model):
+    id: str
+
+
+CONTRACT_MODELS: list[type[BaseModel]] = [Law, Scan, ScanRequest, ScanCreated]

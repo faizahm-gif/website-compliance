@@ -1,0 +1,110 @@
+"""Runs one scan: crawl, check, report. Saves the scan after every step."""
+
+import asyncio
+import logging
+import secrets
+
+from anupalan.checks import CHECKS
+from anupalan.contract import (
+    AgentId,
+    AgentRun,
+    AgentStatus,
+    Finding,
+    LawId,
+    LogLine,
+    PassedCheck,
+    Scan,
+    ScanStatus,
+)
+from anupalan.crawler import Visit, crawl
+from anupalan.scans import ScanStore, mark_failed, now_ms
+from anupalan.settings import Settings
+
+logger = logging.getLogger(__name__)
+
+NOT_IN_V1 = {AgentId.cookies, AgentId.accessibility, AgentId.ecommerce}
+
+
+def new_scan(url: str, law_ids: list[LawId]) -> Scan:
+    return Scan(
+        id=secrets.token_urlsafe(12),
+        url=url,
+        law_ids=law_ids,
+        started_at=now_ms(),
+        status=ScanStatus.running,
+        agents=[
+            AgentRun(agent=agent, status=AgentStatus.skipped, note="Not checked in this version")
+            if agent in NOT_IN_V1
+            else AgentRun(agent=agent, status=AgentStatus.queued)
+            for agent in AgentId
+        ],
+        log=[],
+        pages_visited=[],
+        findings=[],
+        passed=[],
+        not_assessed=[],
+    )
+
+
+class ScanRun:
+    def __init__(self, scan: Scan, store: ScanStore, settings: Settings):
+        self.scan = scan
+        self._store = store
+        self._settings = settings
+
+    async def run(self) -> None:
+        try:
+            await self._run()
+        except Exception:
+            logger.exception("Scan %s failed", self.scan.id)
+            mark_failed(self.scan, "The scan stopped because of an error in the checker")
+            await self._save()
+
+    async def _run(self) -> None:
+        await self._agent(AgentId.crawler, AgentStatus.running)
+        evidence = await crawl(self.scan.url, self._settings, self._on_visit)
+        count = len(evidence.pages)
+        await self._agent(AgentId.crawler, AgentStatus.done, f"{count} page{'' if count == 1 else 's'} read")
+
+        await self._agent(AgentId.privacy, AgentStatus.running)
+        for check in CHECKS:
+            outcome = check.run(check, evidence)
+            if isinstance(outcome, Finding):
+                self.scan.findings.append(outcome)
+                result = "potential issue"
+            elif isinstance(outcome, PassedCheck):
+                self.scan.passed.append(outcome)
+                result = "passed"
+            else:
+                self.scan.not_assessed.append(outcome)
+                result = "needs human review"
+            await self._log(AgentId.privacy, f"{check.title}: {result}")
+        found = len(self.scan.findings)
+        note = f"{found} potential issue{'' if found == 1 else 's'}"
+        if self.scan.not_assessed:
+            note += f", {len(self.scan.not_assessed)} to review"
+        await self._agent(AgentId.privacy, AgentStatus.done, note)
+
+        self.scan.status = ScanStatus.complete
+        self.scan.finished_at = now_ms()
+        await self._agent(AgentId.report, AgentStatus.done, "Report ready")
+
+    async def _on_visit(self, visit: Visit) -> None:
+        if visit.opened:
+            self.scan.pages_visited.append(visit.label)
+            await self._log(AgentId.crawler, f"Visited {visit.label}")
+        else:
+            error = f" (error {visit.status})" if visit.status else ""
+            await self._log(AgentId.crawler, f"Could not open {visit.label}{error}")
+
+    async def _agent(self, agent: AgentId, status: AgentStatus, note: str | None = None) -> None:
+        run = next(r for r in self.scan.agents if r.agent == agent)
+        run.status, run.note = status, note
+        await self._save()
+
+    async def _log(self, agent: AgentId, text: str) -> None:
+        self.scan.log.append(LogLine(at=now_ms(), agent=agent, text=text))
+        await self._save()
+
+    async def _save(self) -> None:
+        await asyncio.to_thread(self._store.save, self.scan)
