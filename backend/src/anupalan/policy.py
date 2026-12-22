@@ -34,11 +34,12 @@ class Answer:
 class Question:
     text: str
     topic: str
-    """Ranks the passages of a long notice. Questions with the same topic read the same passages."""
+    """Ranks the passages of a long notice."""
     words: re.Pattern[str] | None = None
-    """What an answer nearly always mentions. A notice that mentions it is never said to be silent."""
-    needs_words: bool = False
-    """Nothing can answer the question without the words."""
+    """What an answer nearly always mentions. A long notice is read only where it does, and a notice that does is
+    never said to be silent."""
+    must_name: re.Pattern[str] | None = None
+    """What a quote has to name. A notice with neither this nor `words` can't answer the question."""
 
 
 def split_passages(text: str) -> list[str]:
@@ -91,9 +92,9 @@ class Policy:
 
         `absent` leads to a finding, so it needs every passage to have been read, and no quote.
         """
-        words = question.words
-        mentions = [p for p in self._passages if words and found(words, p)]
-        if question.needs_words and not mentions:
+        subjects = [subject for subject in (question.words, question.must_name) if subject]
+        mentions = [p for p in self._passages if any(found(subject, p) for subject in subjects)]
+        if question.must_name and not mentions:
             return Answer(Verdict.absent, by_rule=True)
         passages = await self._ranked(question.topic, mentions or self._passages)
         rounds = [passages[sum(ROUNDS[:i]) : sum(ROUNDS[: i + 1])] for i in range(len(ROUNDS))]
@@ -103,7 +104,7 @@ class Policy:
             judgement = await self._judge.judge(question.text, clauses, shown)
             logger.info("Scan %s: %s, %r (%s)", self._scan_id, judgement.verdict, judgement.quote, judgement.reason)
             evidence = self._find(judgement.quote)
-            if question.needs_words and evidence and not found(words, evidence.marks[0]):
+            if evidence and question.must_name and not found(question.must_name, evidence.marks[0]):
                 evidence = None
             if judgement.verdict == Verdict.present and evidence:
                 return Answer(Verdict.present, evidence)

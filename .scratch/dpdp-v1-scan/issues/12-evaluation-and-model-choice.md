@@ -13,3 +13,5 @@ Spec: `../spec.md`
 - [ ] Retrieval misses are reported separately from judge mistakes
 - [ ] `qwen3:4b` and `qwen3:8b` are compared, and the choice is recorded in the decisions document
 - [ ] Precision on reported findings is at least 0.9, or the shortfall is documented
+
+**To measure, from tickets 07 and 08:** passes whose quote is real but doesn't support them (python.org's C2 quoted "No personal information is collected"), how often clear notices go to review, and the time for a long policy.

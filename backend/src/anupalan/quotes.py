@@ -18,9 +18,13 @@ def one_line(text: str) -> str:
     return " ".join(text.split())
 
 
+def has_negation(text: str) -> bool:
+    return bool(_NEGATION.search(text.translate(PLAIN)))
+
+
 def is_denied(page: str, at: int) -> bool:
     """Whether the sentence says no before this position, as in "We do not | collect your name"."""
-    return bool(_NEGATION.search(_SENTENCE_END.split(page[:at].translate(PLAIN))[-1]))
+    return has_negation(_SENTENCE_END.split(page[:at])[-1])
 
 
 def text_evidence(visit: Visit, at: int, end: int) -> TextEvidence:

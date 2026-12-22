@@ -54,8 +54,8 @@ class OllamaJudge:
 
     async def judge(self, question: str, clauses: list[Clause], passages: list[str]) -> Judgement:
         tag = self._tag
-        # Ollama reuses its work on the part of a prompt that is the same as last time. So the notice, which
-        # every check reads, comes first, and the question last.
+        # Ollama reuses its work on the part of a prompt that is the same as last time. So the notice comes
+        # first, because every question about a short notice shows all of it, and the question last.
         law = "\n\n".join(f"{clause.ref} {clause.heading}\n{clause.text}" for clause in clauses)
         notice = "\n\n".join(f"<{tag}>\n{passage}\n</{tag}>" for passage in passages)
         request = {

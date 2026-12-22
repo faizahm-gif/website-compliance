@@ -134,7 +134,7 @@ def test_other_companies_are_not_visited(client):
     assert "c1" in {c["id"] for c in result["passed"]}
 
 
-def test_cookies_and_requests_are_recorded_without_findings(client):
+def test_cookies_and_requests_are_recorded_but_not_judged(client):
     page = HOME + '<script>document.cookie = "visitor=1"; fetch("/track")</script>'
     result, _ = scan(client, {"/": page, "/privacy": NOTICE, "/about": "<h1>About</h1>"})
     [crawler] = [a for a in result["agents"] if a["agent"] == "crawler"]

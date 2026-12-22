@@ -1,12 +1,13 @@
 """The v1 checks. Each has a fixed severity and a fixed list of clauses to cite.
 
-Rules decide from the crawl alone. Questions go to the judge, which reads the privacy notice.
+Rules decide from the crawl alone. Questions go to the judge, which reads the privacy notice. Some checks try a rule first.
 """
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
+from anupalan.contact import find_data_contact, may_have_contact_elsewhere
 from anupalan.contract import (
     AbsenceEvidence,
     Area,
@@ -19,7 +20,6 @@ from anupalan.contract import (
     PassedCheck,
     Severity,
 )
-from anupalan.contact import find_data_contact, may_have_contact_elsewhere, mentions_contact
 from anupalan.crawler import Crawl, Purpose, Visit
 from anupalan.forms import Choice, Doubt, Problem
 from anupalan.judge import Verdict
@@ -174,7 +174,7 @@ class _ConsentProblem:
 def fair_consent_in_forms(check: Check, crawl: Crawl) -> Outcome:
     if reason := _why_home_is_unread(crawl.home):
         return check.not_assessed(reason)
-    pages = [page for page in crawl.pages if same_site(page.host, crawl.home.host)]
+    pages = crawl.own_pages
     problems: dict[str, _ConsentProblem] = {}
     doubts: set[Doubt] = set()
     any_forms = False
@@ -331,20 +331,8 @@ class ContactSearch:
         notices = own_notices(crawl)
         if contact := find_data_contact(crawl, notices):
             return check.passed(evidence=[Evidence(contact)])
-        is_elsewhere = may_have_contact_elsewhere(crawl, notices)
-        if notices and not mentions_contact(notices) and not is_elsewhere:
-            if reason := _why_nothing_is_missing(crawl, policy):
-                return check.not_assessed(reason)
-            [part] = self.reading.parts
-            return check.finding(
-                title=part.missing_title,
-                explanation=f"{part.missing} {self.reading.duty}",
-                evidence=[Evidence(AbsenceEvidence(kind="absence", url=policy.label, searched=part.searched))],
-                fix=self.reading.fix,
-                method=CheckMethod.rule,
-            )
         outcome = await self.reading(check, crawl, policy)
-        if isinstance(outcome, Finding) and is_elsewhere:
+        if isinstance(outcome, Finding) and may_have_contact_elsewhere(crawl, notices):
             return check.not_assessed(NotAssessedReason.unclear)
         return outcome
 
@@ -352,7 +340,7 @@ class ContactSearch:
 _WHAT_AND_WHY = "the personal data we collect, such as name, email and phone number, and what we use it for"
 _YOUR_CHOICES = "how to withdraw your consent, and how to see, correct or erase your personal data"
 
-# The rules come first, so that their results don't wait for the language model.
+# The checks that never need the language model come first, so that their results don't wait for it.
 CHECKS = [
     Check(
         id="c1",
@@ -414,7 +402,10 @@ CHECKS = [
                         "Does the notice say how people can withdraw their consent to the use of their personal data, "
                         "such as an email address to write to or a setting to change?",
                         topic=_YOUR_CHOICES,
-                        words=pattern(r"\bwithdr[ae]w", r"\brevo(ke|cation)", r"\bopt(ing)?[ -]?out\b", r"\bunsubscribe"),
+                        words=pattern(
+                            r"\bwithdr[ae]w", r"\brevo(ke|cation)", r"\bopt(ing)?[ -]?out\b", r"\bunsubscribe",
+                            r"\b(take|taking) back\b", r"\bchange your mind\b", r"\bcancel\w* (your |the )?(consent|permission)",
+                        ),
                     ),
                     searched="how to withdraw consent, such as an email address or a setting",
                     missing_title="The privacy notice doesn't say how to withdraw consent",
@@ -428,6 +419,7 @@ CHECKS = [
                         words=pattern(
                             r"\bcorrect(ed|ion|ing)?\b", r"\beras(e|ure|ing)", r"\bdelet(e|ed|ion|ing)\b", r"\brectif",
                             r"\byour (legal |data )?rights\b", r"\bright to\b",
+                            r"\b(access|update|modify|amend|remove|review|change|see|copy of)\b[^.]{0,40}\b(data|information|details|profile)\b",
                         ),
                     ),
                     searched="how to ask to see, correct or erase personal data",
@@ -450,13 +442,15 @@ CHECKS = [
                 NoticePart(
                     question=Question(
                         "Does the notice tell people that they can complain to the Data Protection Board of India, "
-                        "or how to do so? Complaints to the company or to another authority don't count.",
+                        "or how to do so? Complaints to the company or to another authority don't count, and neither do "
+                        "reports that the company itself makes to the Board.",
                         topic="complaints to the Data Protection Board of India",
+                        # A complaint to a body with another name may be the Board under a wrong one.
                         words=pattern(
-                            r"\b(data )?protection board\b", r"\bboard of india\b", r"\bDPBI?\b", r"\bthe board\b(?! of directors)",
-                            r"\bprotection authority of india\b",
+                            r"\b(complain|complaints?|grievances?)\b[^.]{0,150}\b(regulator|authority under|protection authority|DPDP"
+                            r"|digital personal data)"
                         ),
-                        needs_words=True,
+                        must_name=pattern(r"\bprotection board\b", r"\bDPBI?\b", r"\bthe board\b(?! of directors)"),
                     ),
                     searched="complaints to the Data Protection Board",
                     missing_title="The privacy notice doesn't say how to complain to the Data Protection Board",
@@ -481,7 +475,7 @@ CHECKS = [
                             "data or privacy, such as an email address, a phone number or a contact page?",
                             topic="whom to contact with questions about privacy: email address, phone number, officer",
                         ),
-                        searched="an email address, phone number or contact page for questions about personal data",
+                        searched="a contact for questions about personal data, in the notice and on every page visited",
                         missing_title="No contact is published for questions about personal data",
                         missing="Visitors can't find out whom to ask about the use of their data.",
                     )

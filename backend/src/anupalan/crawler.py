@@ -186,6 +186,10 @@ class Crawl:
     def pages(self) -> list[Visit]:
         return [v for v in self.visits if v.opened]
 
+    @property
+    def own_pages(self) -> list[Visit]:
+        return [page for page in self.pages if same_site(page.host, self.home.host)]
+
     def visit_to(self, url: str) -> Visit | None:
         return next((v for v in self.visits if v.url == url), None)
 

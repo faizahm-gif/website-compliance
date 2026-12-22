@@ -3,7 +3,7 @@
 import pytest
 
 from fixture_sites import serve_pages
-from test_scans import finish, start
+from test_scans import finish, scan_site, start
 
 START = "<h1>Privacy policy</h1><p>We collect your name to deliver your order, and we keep it safe for you.</p>"
 WITHDRAW = "You can withdraw your consent by writing to us."
@@ -62,6 +62,12 @@ def test_c3_does_not_believe_that_a_notice_is_silent_on_what_it_mentions(client,
     assert outcome(client, "c3", f"<p>{WITHDRAW}</p><p>{RIGHTS}</p>")[0] == "unclear"
 
 
+@pytest.mark.parametrize("wording", ["You can take back your permission.", "You can cancel your consent."])
+def test_c3_knows_other_words_for_withdrawing(client, judge, wording):
+    judge.answer = says(RIGHTS)
+    assert outcome(client, "c3", f"<p>{wording}</p><p>{RIGHTS}</p>")[0] == "unclear"
+
+
 def test_c4_passes_a_notice_that_names_the_board(client, judge):
     judge.answer = says(BOARD)
     kind, check = outcome(client, "c4", f"<p>{BOARD}</p>")
@@ -74,6 +80,18 @@ def test_c4_needs_no_model_when_the_board_is_never_named(client, judge, notice):
     kind, finding = outcome(client, "c4", notice)
     assert kind == "findings"
     assert (finding["severity"], finding["method"], finding["clauseIds"]) == ("medium", "rule", ["dpdp-5-1", "dpdpr-3"])
+
+
+@pytest.mark.parametrize(
+    "notice",
+    [
+        "You can complain to the Data Protection Authority under the DPDP Act, 2023.",
+        "You may file a complaint with the regulator set up under the Digital Personal Data Protection Act.",
+    ],
+)
+def test_c4_goes_to_review_when_the_board_may_have_a_wrong_name(client, judge, notice):
+    judge.answer = lambda *_: {"verdict": "present", "quote": notice}
+    assert outcome(client, "c4", f"<p>{notice}</p>")[0] == "unclear"
 
 
 def test_c4_needs_a_quote_that_names_the_board(client, judge):
@@ -115,10 +133,13 @@ def test_c5_asks_the_model_when_the_wording_is_not_enough(client, judge):
     assert kind == "findings" and (finding["severity"], finding["method"]) == ("medium", "llm")
 
 
-def test_c5_is_a_rule_finding_when_nothing_could_be_a_contact(client, judge):
-    judge.answer = lambda question, _: pytest.fail("asked the model") if "contact the site" in question else {"verdict": "unclear"}
-    kind, finding = outcome(client, "c5", "")
-    assert kind == "findings" and (finding["severity"], finding["method"]) == ("medium", "rule")
+@pytest.mark.parametrize(
+    "contact",
+    ["Data Protection Officer: Asha Rao, 12 MG Road, Bengaluru 560001", "WhatsApp us", "Write to privacy [at] shop [dot] in", ""],
+)
+def test_c5_is_never_a_finding_without_asking_the_model(client, judge, contact):
+    judge.answer = lambda *_: {"verdict": "unclear"}
+    assert outcome(client, "c5", f"<p>{contact}</p>")[0] == "unclear"
 
 
 @pytest.mark.parametrize(
@@ -127,8 +148,10 @@ def test_c5_is_a_rule_finding_when_nothing_could_be_a_contact(client, judge):
         (HOME + "<button>Contact us</button>", ""),
         (HOME + '<a href="/contact">Contact us</a>', (500, "<h1>Error</h1>")),
         (HOME + '<a href="/contact">Contact us</a>', "<h1>Contact</h1><p>Questions about privacy: help@gmail.com</p>"),
+        (HOME + '<footer><a href="/contact">Grievance redressal</a></footer>', (500, "<h1>Error</h1>")),
+        (HOME + '<a href="/contact">Contact us</a>', "<h1>Contact</h1><p>Data Protection Officer, 12 MG Road, Bengaluru</p>"),
     ],
-    ids=["button", "broken-page", "privacy-contact"],
+    ids=["button", "broken-page", "privacy-contact", "broken-grievance-page", "postal-address"],
 )
 def test_c5_goes_to_review_when_another_page_may_have_the_contact(client, judge, home, contact):
     judge.answer = says()
@@ -137,8 +160,16 @@ def test_c5_goes_to_review_when_another_page_may_have_the_contact(client, judge,
 
 @pytest.mark.parametrize(
     "contact",
-    ["We have no Data Protection Officer. Orders: asha.rao@gmail.com", "Google's address is privacy@google.com."],
-    ids=["denied", "supplier"],
+    [
+        "We have no Data Protection Officer. Orders: asha.rao@gmail.com",
+        "A Data Protection Officer is not required for us. Call sales on 98765 43210.",
+        "Google's address is privacy@google.com.",
+        "Data Protection Officer of Razorpay at 1800 123 4567",
+        "The grievance officer of our payment partner can be called on +91 98765 43210.",
+        "We are hiring a Privacy Officer. Send your CV to asha.rao@gmail.com",
+        "Replies come from privacy-noreply@gmail.com",
+        "Do not use privacy.shop@gmail.com, which is closed.",
+    ],
 )
 def test_c5_does_not_take_any_address_for_a_contact(client, judge, contact):
     judge.answer = lambda *_: {"verdict": "unclear"}
@@ -148,3 +179,15 @@ def test_c5_does_not_take_any_address_for_a_contact(client, judge, contact):
 def test_without_a_notice_none_of_the_three_is_a_finding(client):
     for check_id in ("c3", "c4", "c5"):
         assert outcome(client, check_id, "", home="<h1>Shop</h1><a href='/about'>About</a>")[0] == "unreachable"
+
+
+def test_a_poor_site_has_a_finding_for_each_check(client, judge):
+    judge.answer = lambda *_: {"verdict": "absent"}
+    findings = {f["id"]: (f["severity"], f["method"]) for f in scan_site(client, "poor")["findings"]}
+    assert findings == {
+        "c2": ("high", "llm"),
+        "c3": ("high", "llm"),
+        "c4": ("medium", "rule"),
+        "c5": ("medium", "llm"),
+        "c6": ("high", "rule"),
+    }
