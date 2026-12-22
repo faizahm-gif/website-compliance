@@ -22,7 +22,6 @@ class Verdict(StrEnum):
 class Judgement(BaseModel):
     """The model fills these in order. Explaining first makes `qwen3:4b` far more accurate; see D20."""
 
-    # No maximum: Ollama stalls when an answer reaches one. `num_predict` limits the length instead.
     reason: str = Field(min_length=15)
     quote: str
     """The words of the notice that show it. Empty when nothing does."""
