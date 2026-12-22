@@ -17,8 +17,9 @@ from anupalan.contract import (
     Severity,
 )
 from anupalan.crawler import Crawl, Purpose, Visit
-from anupalan.forms import Doubt, Problem
+from anupalan.forms import Choice, Doubt, Problem
 from anupalan.notice import is_placeholder, is_vendor, may_mention_personal_data, names_site, same_site
+from anupalan.wording import is_latin
 
 Outcome = Finding | PassedCheck | NotAssessedCheck
 
@@ -128,63 +129,94 @@ def reachable_notice(check: Check, crawl: Crawl) -> Outcome:
 MAX_EVIDENCE = 5
 
 
+@dataclass(frozen=True)
+class _ConsentProblem:
+    page: Visit
+    choice: Choice
+    problem: Problem
+
+
 def fair_consent_in_forms(check: Check, crawl: Crawl) -> Outcome:
     if reason := _why_home_is_unread(crawl.home):
         return check.not_assessed(reason)
-    forms = [
-        (page, form)
-        for page in crawl.pages
-        if same_site(page.host, crawl.home.host)
-        for form in page.content.forms
-        if form.collects_personal_data
-    ]
-    if not forms:
+    pages = [page for page in crawl.pages if same_site(page.host, crawl.home.host)]
+    problems: dict[str, _ConsentProblem] = {}
+    doubts: set[Doubt] = set()
+    any_forms = False
+    for page in pages:
+        personal = [form for form in page.content.forms if form.collects_personal_data]
+        if not personal:
+            continue
+        any_forms = True
+        # Choices elsewhere on the page may be the next step of a personal form, or part of one built without a form element.
+        if any(form.may_ask_unfairly for form in page.content.forms if form not in personal):
+            doubts.add(Doubt.unclear)
+        for form in personal:
+            for choice, result in form.assess():
+                if isinstance(result, Doubt):
+                    doubts.add(result)
+                else:
+                    # A newsletter form is often on every page, so report each wording where it was first seen.
+                    problems.setdefault(choice.wording, _ConsentProblem(page, choice, result))
+            if not is_latin(form.text):
+                doubts.add(Doubt.language)
+
+    if problems:
+        return _consent_finding(check, list(problems.values()))
+    unread = [v for v in crawl.visits if v.purpose == Purpose.form and not v.opened and not v.is_missing_status]
+    if doubts:
+        return check.not_assessed(
+            NotAssessedReason.language if Doubt.language in doubts else NotAssessedReason.unclear
+        )
+    if unread:
+        return check.not_assessed(_why_unread(unread))
+    if any(page.content.has_embedded_form for page in pages):
+        return check.not_assessed(NotAssessedReason.unclear)
+    if not any_forms:
         return check.passed("No form that collects personal data was found on the pages visited")
+    return check.passed()
 
-    judged = [(page, choice, result) for page, form in forms for choice, result in form.judge()]
-    # A newsletter form is often on every page, so report each distinct choice where it was first seen.
-    problems: dict[str, tuple[Visit, Problem, str]] = {}
-    for page, choice, result in judged:
-        if isinstance(result, Problem):
-            problems.setdefault(choice.snippet, (page, result, choice.selector))
-    if not problems:
-        doubts = {result for _, _, result in judged}
-        if Doubt.language in doubts:
-            return check.not_assessed(NotAssessedReason.language)
-        return check.not_assessed(NotAssessedReason.unclear) if doubts else check.passed()
 
-    title, explanation, fix = _CONSENT_PROBLEMS[frozenset(problem for _, problem, _ in problems.values())]
+def _consent_finding(check: Check, problems: list[_ConsentProblem]) -> Finding:
+    kinds = {p.problem for p in problems}
+    if len(kinds) > 1:
+        title = "Forms use pre-ticked and bundled consent"
+    elif Problem.pre_ticked in kinds:
+        title = "A consent box is already ticked"
+    else:
+        title = "Agreeing to the terms also means agreeing to marketing"
+    explanation, fix = [], []
+    if Problem.pre_ticked in kinds:
+        explanation.append("Visitors agree unless they notice the choice and change it.")
+        fix.append("Leave consent boxes unticked, so that visitors tick them themselves.")
+    if Problem.bundled in kinds:
+        explanation.append("Visitors can't accept the terms without also agreeing to marketing messages.")
+        fix.append("Ask for consent to marketing in a separate, unticked box that visitors can leave empty.")
+    explanation.append("Consent has to be specific and given by a clear action.")
+
+    # Show the first example of each kind before the others.
+    first = [next(p for p in problems if p.problem == kind) for kind in Problem if kind in kinds]
+    examples = (first + [p for p in problems if p not in first])[:MAX_EVIDENCE]
+    if more := len(problems) - len(examples):
+        explanation.append(f"{more} more like the examples below {'was' if more == 1 else 'were'} found.")
     return check.finding(
         title=title,
-        explanation=f"{explanation} Consent has to be specific and given by a clear action.",
+        explanation=" ".join(explanation),
         evidence=[
-            Evidence(ElementEvidence(kind="element", url=page.label, selector=selector, snippet=snippet, count=1))
-            for snippet, (page, _, selector) in list(problems.items())[:MAX_EVIDENCE]
+            Evidence(
+                ElementEvidence(
+                    kind="element",
+                    url=p.page.label,
+                    selector=p.choice.selector,
+                    snippet=p.choice.snippet,
+                    count=p.choice.count,
+                )
+            )
+            for p in examples
         ],
-        fix=fix,
+        fix=" ".join(fix),
         method=CheckMethod.rule,
     )
-
-
-_PRE_TICKED = (
-    "A consent box is already ticked",
-    "Visitors agree unless they notice the choice and change it.",
-    "Leave consent boxes unticked, so that visitors tick them themselves.",
-)
-_BUNDLED = (
-    "Agreeing to the terms also means agreeing to marketing",
-    "Visitors can't accept the terms without also agreeing to marketing messages.",
-    "Ask for consent to marketing in a separate, unticked box that visitors can leave empty.",
-)
-_CONSENT_PROBLEMS = {
-    frozenset({Problem.pre_ticked}): _PRE_TICKED,
-    frozenset({Problem.bundled}): _BUNDLED,
-    frozenset(Problem): (
-        "Forms use pre-ticked and bundled consent",
-        f"{_PRE_TICKED[1]} {_BUNDLED[1]}",
-        f"{_PRE_TICKED[2]} {_BUNDLED[2]}",
-    ),
-}
 
 
 CHECKS = [

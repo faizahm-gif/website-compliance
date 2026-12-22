@@ -1,24 +1,30 @@
 """Visits a site's public pages in a real browser and returns what it saw."""
 
 import asyncio
+import logging
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from urllib.parse import urldefrag, urlsplit
 
-from playwright.async_api import BrowserContext
+from playwright.async_api import BrowserContext, CDPSession
 from playwright.async_api import Error as BrowserError
 from playwright.async_api import Page as BrowserPage
 from playwright.async_api import Request as BrowserRequest
 from playwright.async_api import TimeoutError as BrowserTimeout
 from playwright.async_api import async_playwright
 
-from anupalan.forms import COLLECT_FORMS, Form
-from anupalan.notice import is_vendor, leads_to_form, leads_to_policies, mentions_privacy, reads_as_notice, same_site
+from anupalan.forms import COLLECT_FORMS, HAS_EMBEDDED_FORM, PREVENT_SUBMITTING, Form, leads_to_form
+from anupalan.notice import is_vendor, leads_to_policies, mentions_privacy, reads_as_notice, same_site
 from anupalan.proxy import filtering_proxy
 from anupalan.robots import BOT_NAME, Access, Robots
 from anupalan.settings import Settings
+
+logger = logging.getLogger(__name__)
+
+MAX_FORM_PAGES = 3
+"""Leaves room for the other pages, one of which may link to the privacy notice."""
 
 USER_AGENT = f"Mozilla/5.0 (compatible; {BOT_NAME}/0.1)"
 
@@ -28,6 +34,8 @@ COLLECT_LINKS = """
   const found = [];
   const collect = (root, inFooter) => {
     for (const el of root.querySelectorAll("*")) {
+      // A form with a field named "matches" or "closest" hides those functions. It is not a link.
+      if (el instanceof HTMLFormElement) continue;
       const footer = inFooter || !!el.closest("footer, [role=contentinfo], [class*=footer i], [id*=footer i]");
       if (el.shadowRoot) collect(el.shadowRoot, footer);
       if (!el.matches("a, button, [role=button], [role=link]")) continue;
@@ -83,6 +91,8 @@ class Content:
     text: str = ""
     links: list[Link] = field(default_factory=list)
     forms: list[Form] = field(default_factory=list)
+    has_embedded_form: bool = False
+    """A form from another service, which can't be read."""
 
 
 @dataclass(frozen=True)
@@ -210,6 +220,7 @@ async def _read(page: BrowserPage) -> Content:
         text=_clean(text),
         links=[_link(raw) for raw in await page.evaluate(COLLECT_LINKS)],
         forms=[Form.read(raw) for raw in _clean_all(await page.evaluate(COLLECT_FORMS))],
+        has_embedded_form=await page.evaluate(HAS_EMBEDDED_FORM),
     )
 
 
@@ -221,6 +232,7 @@ class _Queue:
         self._waiting[Purpose.home].append(home)
         self._seen = {home}
         self._policies_elsewhere: list[str] = []
+        self._form_pages = 0
 
     def add_from(self, visit: Visit, host: str) -> None:
         self._seen.add(visit.final_url)
@@ -239,7 +251,8 @@ class _Queue:
                 return Purpose.notice
             if leads_to_policies(link.text, link.url):
                 return Purpose.policies
-            if leads_to_form(link.text):
+            if self._form_pages < MAX_FORM_PAGES and leads_to_form(link.text, link.url):
+                self._form_pages += 1
                 return Purpose.form
             return Purpose.footer if link.in_footer else None
         # A site may keep its policies on another host. But a notice links to its suppliers' policies,
@@ -298,8 +311,9 @@ class _Crawler:
         try:
             async with asyncio.timeout(self._settings.visit_timeout_seconds):
                 visit = await self._open(purpose, url, host)
-        except BrowserError:
-            pass
+        except BrowserError as error:
+            # Usually the site's doing, but a mistake in the scripts above would look the same.
+            logger.warning("Could not read %s: %s", url, error.message.splitlines()[0])
         except TimeoutError:
             self._page = None  # It may never answer again. The browser closes it at the end of the crawl.
         finally:
@@ -334,21 +348,32 @@ class _Crawler:
 
         async def on_document(event: dict) -> None:
             request = {"requestId": event["requestId"]}
+            if event["request"]["method"] != "GET":
+                # The page is submitting a form by itself. Stay on the page.
+                await self._stop(devtools, request, "Aborted")
+                return
             access = Access.allowed
             if event["frameId"] == main_frame:
                 access = await self._access(urldefrag(event["request"]["url"]).url)
+            if access != Access.allowed:
+                self._refused = access
+                await self._stop(devtools, request, "BlockedByClient")
+                return
             try:
-                if access == Access.allowed:
-                    await devtools.send("Fetch.continueRequest", request)
-                else:
-                    self._refused = access
-                    await devtools.send("Fetch.failRequest", request | {"errorReason": "BlockedByClient"})
+                await devtools.send("Fetch.continueRequest", request)
             except BrowserError:
                 pass  # The page has moved on or closed.
 
         devtools.on("Fetch.requestPaused", on_document)
         await devtools.send("Fetch.enable", {"patterns": [{"resourceType": "Document", "requestStage": "Request"}]})
         return page
+
+    @staticmethod
+    async def _stop(devtools: CDPSession, request: dict, reason: str) -> None:
+        try:
+            await devtools.send("Fetch.failRequest", request | {"errorReason": reason})
+        except BrowserError:
+            pass  # The page has moved on or closed.
 
     async def _open(self, purpose: Purpose, url: str, host: str) -> Visit:
         page = self._page = self._page or await self._new_page()
@@ -382,6 +407,7 @@ async def crawl(url: str, settings: Settings, on_visit: Callable[[Visit], Awaita
         )
         try:
             context = await browser.new_context(user_agent=USER_AGENT, service_workers="block")
+            await context.add_init_script(PREVENT_SUBMITTING)
             crawler = _Crawler(context, settings)
             while crawler.pages_requested < settings.max_pages and (following := queue.next()):
                 visit = await crawler.visit(*following)
