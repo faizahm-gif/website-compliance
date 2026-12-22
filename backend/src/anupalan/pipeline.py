@@ -58,17 +58,27 @@ class ScanRun:
         except Exception:
             logger.exception("Scan %s failed", self.scan.id)
             mark_failed(self.scan, "The scan stopped because of an error in the checker")
-            await self._save()
+            await self._save_failure()
+
+    async def _save_failure(self) -> None:
+        """The database may be what failed, so keep trying for a while. Otherwise the scan would look unfinished."""
+        for delay in (1, 5, 30):
+            try:
+                return await self._save()
+            except Exception:
+                logger.warning("Could not save the failure of scan %s", self.scan.id)
+                await asyncio.sleep(delay)
+        await self._save()
 
     async def _run(self) -> None:
         await self._agent(AgentId.crawler, AgentStatus.running)
-        evidence = await crawl(self.scan.url, self._settings, self._on_visit)
-        count = len(evidence.pages)
+        site = await crawl(self.scan.url, self._settings, self._on_visit)
+        count = len(site.pages)
         await self._agent(AgentId.crawler, AgentStatus.done, f"{count} page{'' if count == 1 else 's'} read")
 
         await self._agent(AgentId.privacy, AgentStatus.running)
         for check in CHECKS:
-            outcome = check.run(check, evidence)
+            outcome = check.run(check, site)
             if isinstance(outcome, Finding):
                 self.scan.findings.append(outcome)
                 result = "potential issue"

@@ -1,0 +1,98 @@
+"""C1 on the awkward shapes real sites take. A wrong finding is worse than "needs human review"."""
+
+import pytest
+
+from fixture_sites import serve_pages
+from test_scans import DPDP, finish, start
+
+NOTICE = "<h1>Privacy policy</h1><p>We collect your name and phone number to deliver your order.</p>"
+SHOP = "<h1>Handmade rugs</h1><p>Woven in Bhadohi.</p>"
+
+
+def c1(client, pages, host="127.0.0.1"):
+    """'finding', 'passed', or the reason C1 was not assessed."""
+    with serve_pages(pages) as url:
+        scan = finish(client, start(client, url.replace("127.0.0.1", host)))
+    assert scan["status"] == "complete", scan["log"]
+    [outcome] = scan["findings"] + scan["passed"] + scan["notAssessed"]
+    assert outcome["id"] == "c1"
+    return "finding" if scan["findings"] else "passed" if scan["passed"] else outcome["reason"]
+
+
+def footer(links):
+    return f"{SHOP}<footer>{links}</footer>"
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        '<a href="/p"><img alt="Privacy Policy" src="data:,"></a>',
+        '<a href="/p" title="Privacy Policy"><svg></svg></a>',
+        '<a href="/p">निजता नीति</a>',
+        '<a href="/p">প্রাইভেসি: গোপনী\u09dfতা নীতি</a>',
+        '<a href="/p">ਪਰਦੇਦਾਰੀ ਨੀਤੀ</a>',
+        '<x-footer></x-footer><script>document.querySelector("x-footer").attachShadow({mode: "open"})'
+        '.innerHTML = `<a href="/p">Privacy</a>`</script>',
+        '<nav id="n"></nav><script>setTimeout(() => n.innerHTML = `<a href="/p">Privacy</a>`, 2000)</script>',
+    ],
+    ids=["image", "title", "hindi", "bengali", "punjabi", "shadow-dom", "added-late"],
+)
+def test_notice_links_are_recognised(client, link):
+    assert c1(client, {"/": SHOP + '<a href="/about">About</a>' + link, "/p": NOTICE}) == "passed"
+
+
+def test_a_notice_behind_a_legal_page_is_found_despite_a_long_footer(client):
+    categories = "".join(f'<a href="/c{i}">Category {i}</a>' for i in range(12))
+    pages = {"/": footer(categories + '<a href="/legal">Legal</a>'), "/legal": '<a href="/p">Privacy</a>', "/p": NOTICE}
+    assert c1(client, pages | {f"/c{i}": SHOP for i in range(12)}) == "passed"
+
+
+def test_a_notice_served_with_a_404_status_is_read(client):
+    assert c1(client, {"/": footer('<a href="/p">Privacy</a>'), "/p": (404, NOTICE)}) == "passed"
+
+
+def test_a_notice_hosted_elsewhere_counts_only_when_it_names_the_site(client):
+    for text, expected in ((NOTICE + "This is the policy of Localhost.", "passed"), (NOTICE, "unclear")):
+        with serve_pages({"/p": text}) as other:
+            assert c1(client, {"/": footer(f'<a href="{other}/p">Privacy</a>')}, host="localhost") == expected
+
+
+def test_a_captcha_vendors_policy_is_not_the_sites_own(client):
+    page = footer('Protected by reCAPTCHA. <a href="https://policies.google.com/privacy">Privacy</a>')
+    assert c1(client, {"/": page}) == "finding"
+
+
+@pytest.mark.parametrize(
+    "pages",
+    [
+        {"/": footer('<button>Privacy Policy</button> <a href="/about">About</a>'), "/about": SHOP},
+        {"/": footer('<a href="#">Privacy</a>')},
+        {"/": footer('<a href="/p">Privacy</a>'), "/p": "<h1>Page not found</h1>"},
+        {"/": footer('<a href="/p">Privacy glass for windows</a>'), "/p": "<h1>Frosted glass</h1>"},
+        {"/": footer('<a href="/p">Privacy</a>'), "/p": (302, "/")},
+        {"/": ""},
+        {"/": '<h1>Just a moment...</h1><p>Checking your browser.</p><a href="https://example.com">Help</a>'},
+    ],
+    ids=["button", "pop-up", "soft-404", "product", "redirects-home", "blank", "bot-check"],
+)
+def test_what_cannot_be_decided_goes_to_review(client, pages):
+    assert c1(client, pages) == "unclear"
+
+
+def test_a_pop_up_link_is_still_undecided_after_a_redirect_to_another_host(client):
+    with serve_pages({"/": footer('<a href="#">Privacy</a>')}) as www:
+        assert c1(client, {"/": (302, www + "/")}) == "unclear"
+
+
+def test_a_legal_page_that_fails_to_load_leaves_the_check_open(client):
+    assert c1(client, {"/": footer('<a href="/legal">Legal</a>'), "/legal": (500, "Error")}) == "unreachable"
+
+
+def test_a_malformed_link_does_not_stop_the_scan(client):
+    page = footer('<a href="http://[your-domain]/x">Offers</a> <a href="/p">Privacy</a>')
+    assert c1(client, {"/": page, "/p": NOTICE}) == "passed"
+
+
+@pytest.mark.parametrize("url", ["http://not an address", "https://example..com", "https://-", "https://"])
+def test_malformed_host_names_are_rejected(client, url):
+    assert client.post("/api/scans", json={"url": url, "lawIds": DPDP}).status_code == 422

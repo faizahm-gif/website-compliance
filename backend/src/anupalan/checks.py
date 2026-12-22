@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 
 from anupalan.contract import (
     AbsenceEvidence,
@@ -14,7 +15,8 @@ from anupalan.contract import (
     PassedCheck,
     Severity,
 )
-from anupalan.crawler import Evidence as Crawl
+from anupalan.crawler import Crawl, Visit
+from anupalan.notice import is_placeholder, is_vendor, leads_to_policies, names_site, reads_as_notice, same_site
 
 Outcome = Finding | PassedCheck | NotAssessedCheck
 
@@ -51,31 +53,55 @@ class Check:
         )
 
 
+def _is_own_notice(visit: Visit, crawl: Crawl) -> bool:
+    return (
+        visit.opened
+        and visit.final_url != crawl.home.final_url
+        and reads_as_notice(visit.text)
+        and (same_site(visit.host, crawl.home.host) or names_site(visit.text, crawl.home.host))
+    )
+
+
 def reachable_notice(check: Check, crawl: Crawl) -> Outcome:
-    if not crawl.home.opened:
+    """A finding needs a home page that clearly loaded and a search that was complete."""
+    home = crawl.home
+    if not home.opened:
         return check.not_assessed(NotAssessedReason.unreachable)
-    links = [link for page in crawl.pages for link in page.links if link.is_notice]
-    # A link without an address, or back to the home page, may open a pop-up the crawler doesn't see.
-    targets = {link.url: crawl.visit_to(link.url) for link in links}
-    visited = [target for target in targets.values() if target and target is not crawl.home]
-    if any(target.opened for target in visited):
+    if not home.text.strip() or not home.links or is_placeholder(home.text):
+        return check.not_assessed(NotAssessedReason.unclear)
+
+    links = [
+        link
+        for page in crawl.pages
+        for link in page.links
+        if link.is_notice and not (link.url and is_vendor(urlsplit(link.url).netloc, home.host))
+    ]
+    # A button, or a link back to the home page, may open a pop-up the crawler doesn't see. It has no target.
+    targets = {link.url: crawl.visit_to(link.url) if link.url else None for link in links}
+    visited = [target for target in targets.values() if target and target is not home]
+    if any(_is_own_notice(target, crawl) for target in visited):
         return check.passed()
 
-    missing = [target for target in visited if target.status in (404, 410)]
-    if links and len(missing) == len(targets):
+    if links:
+        missing = [target for target in visited if target.is_missing_status]
+        if len(missing) < len(targets):
+            unread = any(not target.opened and not target.is_missing_status for target in visited)
+            return check.not_assessed(NotAssessedReason.unreachable if unread else NotAssessedReason.unclear)
         broken = ", ".join(f"{target.label} (error {target.status})" for target in missing)
         searched = f"the linked privacy page: {broken}"
         fix = "Restore the privacy notice, or point the link to the page where it is now."
-    elif links:
-        return check.not_assessed(NotAssessedReason.unreachable if visited else NotAssessedReason.unclear)
     else:
-        searched = f"links that mention privacy or data protection, on the pages visited ({len(crawl.pages)})"
+        if any(not v.opened and not v.is_missing_status and leads_to_policies("", v.url) for v in crawl.visits):
+            return check.not_assessed(NotAssessedReason.unreachable)
+        if crawl.unvisited:
+            return check.not_assessed(NotAssessedReason.unclear)
+        searched = "links that mention privacy or data protection, on " + ", ".join(p.label for p in crawl.pages)
         fix = "Publish a privacy notice and link to it from the footer of every page."
     return check.finding(
         title="No privacy notice can be reached from the home page",
         explanation="Visitors can't find out what personal data the site collects or why. From 13 May 2027, a request "
         "for consent to use personal data has to come with a notice that says so.",
-        evidence=Evidence(AbsenceEvidence(kind="absence", url=crawl.home.label, searched=searched)),
+        evidence=Evidence(AbsenceEvidence(kind="absence", url=home.label, searched=searched)),
         fix=fix,
         method=CheckMethod.rule,
     )

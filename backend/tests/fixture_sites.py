@@ -43,7 +43,18 @@ def serve_site(name: str):
         for path in (SITES / name).rglob("*.html")
     }
     pages["/"] = pages.pop("/index")
-    return _serve(lambda path: (200, pages[path]) if path in pages else (404, b"<h1>Not found</h1>"))
+    return serve_pages(pages)
+
+
+def serve_pages(pages: dict):
+    """Serve pages by path. A value is the HTML, or a (status, HTML) pair; for status 302 the address to go to."""
+
+    def respond(path):
+        page = pages.get(path, (404, "<h1>Not found</h1>"))
+        status, body = page if isinstance(page, tuple) else (200, page)
+        return status, body if isinstance(body, bytes) else body.encode()
+
+    return _serve(respond)
 
 
 def serve_redirect(to: str):

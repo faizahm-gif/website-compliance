@@ -1,7 +1,6 @@
 """Visits a site's public pages in a real browser and returns what it saw."""
 
 import asyncio
-import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from urllib.parse import urldefrag, urlsplit
@@ -12,33 +11,39 @@ from playwright.async_api import TimeoutError as BrowserTimeout
 from playwright.async_api import async_playwright
 
 from anupalan.addresses import is_allowed
+from anupalan.notice import is_vendor, leads_to_policies, mentions_privacy, reads_as_notice, same_site
 from anupalan.settings import Settings
 
-# "Privacy" in English and the major Indian languages, matched in link text and addresses.
-NOTICE_LINK = re.compile(
-    r"privacy|data[\s_-]?protection|गोपनीयता|গোপনীয়তা|ગોપનીયતા|தனியுரிமை|గోప్యత|ಗೌಪ್ಯತೆ|സ്വകാര്യത",
-    re.IGNORECASE,
-)
-
+# Links and buttons, including those inside open shadow roots.
 COLLECT_LINKS = """
-() => [...document.querySelectorAll("a")].map((a) => ({
-  text: (a.innerText || a.getAttribute("aria-label") || "").trim(),
-  url: a.href,
-  inFooter: !!a.closest("footer, [role=contentinfo], [class*=footer i], [id*=footer i]"),
-}))
+() => {
+  const found = [];
+  const collect = (root, inFooter) => {
+    for (const el of root.querySelectorAll("*")) {
+      const footer = inFooter || !!el.closest("footer, [role=contentinfo], [class*=footer i], [id*=footer i]");
+      if (el.shadowRoot) collect(el.shadowRoot, footer);
+      if (!el.matches("a, button, [role=button], [role=link]")) continue;
+      const images = [...el.querySelectorAll("img[alt]")].map((img) => img.alt);
+      const label = [el.innerText, el.getAttribute("aria-label"), el.title, ...images];
+      found.push({ text: label.filter(Boolean).join(" ").trim(), url: el.href || "", inFooter: footer });
+    }
+  };
+  collect(document, false);
+  return found;
+}
 """
 
 
 @dataclass(frozen=True)
 class Link:
     text: str
-    url: str
-    """Absolute and without its fragment. Empty when the link has no web address, such as a script button."""
+    url: str | None
+    """Absolute and without its fragment. None for a button or a link with no web address."""
     in_footer: bool
 
     @property
     def is_notice(self) -> bool:
-        return bool(NOTICE_LINK.search(self.text) or NOTICE_LINK.search(urlsplit(self.url).path))
+        return mentions_privacy(self.text, self.url)
 
 
 @dataclass(frozen=True)
@@ -46,26 +51,35 @@ class Visit:
     """One attempt to open a page."""
 
     url: str
-    """The address asked for. A redirect may have led somewhere else."""
+    """The address asked for."""
+    final_url: str
+    """Where redirects led."""
     label: str
     """How reports name the page: its path on the scanned site, or its full address elsewhere."""
     status: int | None
     """HTTP status, or None when no page was received."""
     text: str = ""
     links: list[Link] = field(default_factory=list)
-    host: str = ""
-    """The host the page came from, after redirects."""
+
+    @property
+    def host(self) -> str:
+        return urlsplit(self.final_url).netloc
 
     @property
     def opened(self) -> bool:
-        return self.status is not None and self.status < 400
+        # Some single-page sites send status 404 with the right page, so a notice counts whatever its status.
+        return self.status is not None and (self.status < 400 or self.is_missing_status and reads_as_notice(self.text))
+
+    @property
+    def is_missing_status(self) -> bool:
+        return self.status in (404, 410)
 
 
 @dataclass(frozen=True)
-class Evidence:
-    """Everything one crawl collected."""
-
+class Crawl:
     visits: list[Visit]
+    unvisited: list[str]
+    """Privacy and policy pages the page limit left out."""
 
     @property
     def home(self) -> Visit:
@@ -87,13 +101,30 @@ def _label(url: str, host: str) -> str:
 
 
 def _link(raw: dict) -> Link:
-    url = urldefrag(raw["url"] or "").url
-    return Link(raw["text"], url if url.startswith(("http://", "https://")) else "", raw["inFooter"])
+    url = None
+    try:
+        if urlsplit(raw["url"]).scheme in ("http", "https"):
+            url = urldefrag(raw["url"]).url
+    except ValueError:
+        pass  # Malformed, as in http://[your-domain]/, so there is nowhere to go.
+    return Link(raw["text"], url, raw["inFooter"])
+
+
+async def _read(page: BrowserPage) -> tuple[str, list[Link]]:
+    """The page's text and links, once scripts have stopped changing the text."""
+    previous = None
+    for _ in range(10):
+        text = await page.inner_text("body")
+        if text and text == previous:
+            break
+        previous = text
+        await page.wait_for_timeout(250)
+    return text, [_link(raw) for raw in await page.evaluate(COLLECT_LINKS)]
 
 
 async def _visit(page: BrowserPage, url: str, host: str | None, settings: Settings) -> Visit:
-    """Open `url`. `host` is the scanned site's, or None for the first page, which decides it."""
-    unopened = Visit(url, _label(url, host or urlsplit(url).netloc), None)
+    """Open `url`. `host` is the scanned site's, or None for the home page, which decides it."""
+    unopened = Visit(url, url, _label(url, host or urlsplit(url).netloc), None)
     if not await asyncio.to_thread(is_allowed, url, settings):
         return unopened
     try:
@@ -102,63 +133,71 @@ async def _visit(page: BrowserPage, url: str, host: str | None, settings: Settin
             await page.wait_for_load_state("networkidle", timeout=3000)
         except BrowserTimeout:
             pass  # Some pages never go quiet. Read what is there.
-        await _wait_for_stable_text(page)
-        links = [_link(raw) for raw in await page.evaluate(COLLECT_LINKS)]
+        text, links = await _read(page)
+        if host is None and not any(link.is_notice for link in links):
+            # Before believing that the home page has no notice, give a late or lazy footer time to appear.
+            await page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
+            await page.wait_for_timeout(settings.late_content_seconds * 1000)
+            text, links = await _read(page)
         final = urldefrag(page.url).url
-        return Visit(
-            url=url,
-            label=_label(final, host or urlsplit(final).netloc),
-            status=response.status if response else None,
-            text=await page.inner_text("body"),
-            links=links,
-            host=urlsplit(final).netloc,
-        )
+        label = _label(final, host or urlsplit(final).netloc)
+        return Visit(url, final, label, response.status if response else None, text, links)
     except BrowserError:
         return unopened
 
 
-async def _wait_for_stable_text(page: BrowserPage) -> None:
-    """Wait until the text stops changing, for pages that scripts fill in after loading."""
-    previous = None
-    for _ in range(10):
-        text = await page.inner_text("body")
-        if text and text == previous:
-            return
-        previous = text
-        await page.wait_for_timeout(250)
+class _Queue:
+    """Pages still to visit: privacy links first, then pages that lead to policies, then the footer."""
+
+    def __init__(self, home: str):
+        self.notices, self.policies, self.footer = [home], [], []
+        self._seen = {home}
+
+    def add_from(self, visit: Visit, host: str) -> None:
+        self._seen.add(visit.final_url)
+        for link in visit.links:
+            if not link.url or link.url in self._seen:
+                continue
+            link_host = urlsplit(link.url).netloc
+            if link.is_notice:
+                # A notice hosted elsewhere can still be the site's own.
+                if is_vendor(link_host, host):
+                    continue
+                self.notices.append(link.url)
+            elif not same_site(link_host, host):
+                continue
+            elif leads_to_policies(link.text, link.url):
+                self.policies.append(link.url)
+            elif link.in_footer:
+                self.footer.append(link.url)
+            else:
+                continue
+            self._seen.add(link.url)
+
+    def next(self) -> str | None:
+        queue = self.notices or self.policies or self.footer
+        return queue.pop(0) if queue else None
 
 
-async def crawl(url: str, settings: Settings, on_visit: Callable[[Visit], Awaitable[None]]) -> Evidence:
-    """Visit `url`, then its privacy links, then footer links on the same site, up to the page limit."""
+async def crawl(url: str, settings: Settings, on_visit: Callable[[Visit], Awaitable[None]]) -> Crawl:
     home = urldefrag(url).url
     if not urlsplit(home).path:
         home += "/"
     host = None
     visits: list[Visit] = []
-    notices, others = [home], []
-    seen = {home}
+    queue = _Queue(home)
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch()
         try:
             page = await browser.new_page()
-            while (notices or others) and len(visits) < settings.max_pages:
-                visit = await _visit(page, (notices or others).pop(0), host, settings)
+            while len(visits) < settings.max_pages and (address := queue.next()):
+                visit = await _visit(page, address, host, settings)
                 visits.append(visit)
                 await on_visit(visit)
                 host = host or visit.host
-                # A policy hosted elsewhere still counts, but links found there lead away from the site.
-                if not visit.opened or visit.host != host:
-                    continue
-                for link in visit.links:
-                    if not link.url or link.url in seen:
-                        continue
-                    if link.is_notice:
-                        notices.append(link.url)
-                    elif link.in_footer and urlsplit(link.url).netloc == host:
-                        others.append(link.url)
-                    else:
-                        continue
-                    seen.add(link.url)
+                # Links found on another site lead away from this one.
+                if visit.opened and same_site(visit.host, host):
+                    queue.add_from(visit, host)
         finally:
             await browser.close()
-    return Evidence(visits)
+    return Crawl(visits, unvisited=queue.notices + queue.policies)
