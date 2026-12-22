@@ -1,11 +1,12 @@
 """Asks a language model whether a privacy notice does what a clause requires."""
 
+import asyncio
 import secrets
 from enum import StrEnum
 from typing import Protocol
 
 import httpx
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field
 
 from anupalan.contract import Clause
 from anupalan.settings import Settings
@@ -21,7 +22,8 @@ class Verdict(StrEnum):
 class Judgement(BaseModel):
     """The model fills these in order. Explaining first makes `qwen3:4b` far more accurate; see D20."""
 
-    reason: str = Field(min_length=15, max_length=400)
+    # No maximum: Ollama stalls when an answer reaches one. `num_predict` limits the length instead.
+    reason: str = Field(min_length=15)
     quote: str
     """The words of the notice that show it. Empty when nothing does."""
     verdict: Verdict
@@ -68,9 +70,12 @@ class OllamaJudge:
             "options": {"temperature": 0, "seed": 0, "num_ctx": 8192, "num_predict": 700},
         }
         try:
-            async with httpx.AsyncClient(timeout=self._settings.judge_timeout_seconds, trust_env=False) as client:
+            async with (
+                asyncio.timeout(self._settings.judge_timeout_seconds),
+                httpx.AsyncClient(timeout=None, trust_env=False) as client,
+            ):
                 response = await client.post(f"{self._settings.ollama_url}/api/chat", json=request)
                 response.raise_for_status()
             return Judgement.model_validate_json(response.json()["message"]["content"])
-        except (httpx.HTTPError, ValidationError, ValueError, KeyError) as error:
+        except (httpx.HTTPError, TimeoutError, ValueError, KeyError) as error:
             raise ModelUnavailable(f"{type(error).__name__}: {error}") from error

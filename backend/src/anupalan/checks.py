@@ -86,7 +86,13 @@ def _is_own_notice(visit: Visit, crawl: Crawl) -> bool:
 
 def own_notices(crawl: Crawl) -> list[Visit]:
     """The site's privacy notices: pages that a link called a notice, and that read like one."""
-    linked = {link.url for page in crawl.pages for link in page.links if link.is_notice}
+    linked = {
+        link.url
+        for page in crawl.pages
+        for link in page.links
+        # A page's links to its own sections say nothing about what the page is.
+        if link.is_notice and link.url not in (page.url, page.final_url)
+    }
     return [v for v in crawl.visits if v.url in linked and _is_own_notice(v, crawl)]
 
 

@@ -123,3 +123,13 @@ def test_a_failing_model_leaves_the_other_results(client, judge):
     assert {"c1", "c6"} == {check["id"] for check in scan["passed"]}
     agent = privacy_agent(scan)
     assert agent["status"] == "failed" and "language model" in agent["note"]
+
+
+def test_a_policy_with_a_section_about_privacy_is_not_read_as_the_notice(client, judge):
+    judge.answer = says(DATA, PURPOSE)
+    home = '<h1>Shop</h1><a href="/p">Privacy</a> <a href="/rules">Acceptable use policy</a>'
+    rules = f'<h1>Rules on privacy</h1><a href="#s">Invasion of privacy</a><p id="s">{DATA} {PURPOSE}</p>'
+    with serve_pages({"/": home, "/p": "<h1>Privacy policy</h1><p>Your data matters.</p>", "/rules": rules}) as site:
+        scan = finish(client, start(client, site))
+    assert "/rules" in scan["pagesVisited"]
+    assert "c2" in {finding["id"] for finding in scan["findings"]}

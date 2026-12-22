@@ -19,5 +19,6 @@ Spec: `../spec.md`
 **Run against `qwen3:4b` (22 December 2026, laptop processor, no graphics card):**
 
 - Ten short made-up notices: nine as expected. A notice that only says "to improve our services and for other business purposes" became a finding, where review was expected. 20 to 40 seconds each.
-- python.org's saved notices (31,000 characters): passed in 49 seconds. For the data collected, the model quoted "Information that you provide to us directly", which names no kind of data. The quote check shows that a quote is real, not that it proves the point. Measure this in ticket 12.
+- python.org's saved notices (31,000 characters), read with small differences in the prompt and pages: a pass in 49 seconds, later review. The pass rested on the quote "Information that you provide to us directly", which names no kind of data: the quote check shows that a quote is real, not that it proves the point. The last review, in 159 seconds, came from quotes stitched from several sentences or left empty. Measure both in ticket 12.
+- Limiting the length of the reason in the output schema made Ollama stall for minutes, so only the token limit applies.
 - In these results `partial` is a missing part. A single part the model itself calls `partial` goes to review (D20).
