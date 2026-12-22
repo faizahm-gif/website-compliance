@@ -62,7 +62,11 @@ def reads_as_notice(headings: list[str], text: str) -> bool:
 
 def may_mention_personal_data(text: str) -> bool:
     # The wording is English only, so a text in another script gets the benefit of the doubt.
-    return not is_latin(text) or found(_ABOUT_PERSONAL_DATA, text)
+    return not is_latin(text) or mentions_personal_data(text)
+
+
+def mentions_personal_data(text: str) -> bool:
+    return found(_ABOUT_PERSONAL_DATA, text)
 
 
 def is_placeholder(text: str) -> bool:

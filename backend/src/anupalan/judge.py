@@ -54,7 +54,8 @@ class OllamaJudge:
 
     async def judge(self, question: str, clauses: list[Clause], passages: list[str]) -> Judgement:
         tag = self._tag
-        # The model skips what it has just read, so what changes least comes first and the question last.
+        # Ollama reuses its work on the part of a prompt that is the same as last time. So what changes least comes
+        # first, and the question last.
         law = "\n\n".join(f"{clause.ref} {clause.heading}\n{clause.text}" for clause in clauses)
         notice = "\n\n".join(f"<{tag}>\n{passage}\n</{tag}>" for passage in passages)
         request = {
@@ -66,6 +67,9 @@ class OllamaJudge:
             "format": Judgement.model_json_schema(),
             "think": False,
             "stream": False,
+            # Refuse a prompt that is too long. Otherwise Ollama cuts it, and what was cut would count as read.
+            "truncate": False,
+            "shift": False,
             "options": {"temperature": 0, "seed": 0, "num_ctx": 8192, "num_predict": 700},
         }
         try:

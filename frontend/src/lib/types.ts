@@ -115,6 +115,7 @@ export interface PassedCheck {
   area: Area;
   title: string;
   clauseIds: string[];
+  evidence?: Evidence[];
 }
 export interface Scan {
   id: string;

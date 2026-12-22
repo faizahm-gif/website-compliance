@@ -12,7 +12,6 @@ from tokenizers import Tokenizer
 
 MODEL = "intfloat/multilingual-e5-small"
 REVISION = "614241f622f53c4eeff9890bdc4f31cfecc418b3"
-DIMENSIONS = 384
 MAX_TOKENS = 512
 THREADS = 6
 """More made it slower on a 22-thread laptop."""

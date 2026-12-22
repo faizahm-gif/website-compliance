@@ -44,6 +44,7 @@ def test_a_notice_that_says_both_passes(client, judge):
     judge.answer = says(DATA, PURPOSE)
     outcome, check, _ = c2(client)
     assert outcome == "passed" and check["clauseIds"] == ["dpdp-5-1", "dpdpr-3"]
+    assert [evidence["marks"] for evidence in check["evidence"]] == [[DATA], [PURPOSE]]
 
 
 @pytest.mark.parametrize(
@@ -133,3 +134,72 @@ def test_a_policy_with_a_section_about_privacy_is_not_read_as_the_notice(client,
         scan = finish(client, start(client, site))
     assert "/rules" in scan["pagesVisited"]
     assert "c2" in {finding["id"] for finding in scan["findings"]}
+
+
+def test_an_absent_answer_with_an_invented_quote_goes_to_review(client, judge):
+    judge.answer = lambda *_: {"verdict": "absent", "quote": "We never say what we collect."}
+    assert c2(client)[0] == "unclear"
+
+
+def test_a_quote_cut_from_a_denial_is_not_believed(client, judge):
+    judge.answer = lambda *_: {"verdict": "present", "quote": "collect your name or phone number"}
+    notice = "<h1>Privacy policy</h1><p>Read this. We do not collect your name or phone number from visitors.</p>"
+    assert c2(client, notice)[0] == "unclear"
+
+
+def test_a_finding_names_the_part_that_could_not_be_decided(client, judge):
+    judge.answer = lambda question, _: {"verdict": "absent" if "kind of" in question else "unclear"}
+    outcome, finding, _ = c2(client)
+    assert outcome == "findings" and "could not tell whether it covers what the information is used for" in finding["explanation"]
+
+
+@pytest.mark.parametrize(
+    ("more", "reason"),
+    [
+        ('<a href="/full-privacy">Full privacy notice</a>', "unreachable"),
+        ('<a href="/privacy/data">Data we collect</a>', "unclear"),
+        ("<button>Read the full privacy notice</button>", "unclear"),
+        ("<details><summary>More</summary><p>We collect your name and email address.</p></details>", "unclear"),
+        ('<div style="display:none"><p>We collect your name and email address.</p></div>', "unclear"),
+    ],
+    ids=["broken-page", "other-page", "button", "details", "hidden"],
+)
+def test_nothing_is_called_missing_when_part_of_the_notice_was_not_read(client, judge, more, reason):
+    judge.answer = says()
+    pages = {
+        "/": HOME,
+        "/p": f"<h1>Privacy policy</h1><p>We care about your personal data and your trust in us.</p>{more}",
+        "/full-privacy": (500, "<h1>Error</h1>"),
+        "/privacy/data": "<h1>Data we collect</h1><p>Your name and your email address.</p>",
+    }
+    with serve_pages(pages) as site:
+        scan = finish(client, start(client, site))
+    assert [check["reason"] for check in scan["notAssessed"] if check["id"] == "c2"] == [reason]
+
+
+HINDI = "हम आपका नाम और फ़ोन नंबर एकत्र करते हैं ताकि हम आपका ऑर्डर पहुंचा सकें।"
+ROMAN_HINDI = "Hum aapka naam aur phone number lete hain taaki hum aapka order aap tak pahuncha saken."
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"<p>{ROMAN_HINDI}</p>",
+        f"<ul>{'<li>Shop for rugs</li>' * 40}</ul><p>{HINDI}</p>",
+        f"<p>We care about your personal data and your trust in us.</p><p>{HINDI}</p>",
+    ],
+    ids=["roman-hindi", "hindi-under-an-english-menu", "half-hindi"],
+)
+def test_nothing_is_called_missing_when_the_notice_is_not_all_english(client, judge, text):
+    judge.answer = says()
+    outcome, _, _ = c2(client, f"<h1>Privacy policy</h1><p>Your data</p>{text}")
+    assert outcome == "language"
+
+
+def test_a_list_cut_between_passages_keeps_its_introduction(client, judge):
+    seen = []
+    judge.answer = lambda question, passages: seen.extend(passages) or {"verdict": "absent"}
+    items = "".join(f"<li>Kind of data number {i}</li>" for i in range(30))
+    filler = "Our rugs are woven by hand for you. " * 26
+    c2(client, f"<h1>Privacy policy</h1><p>{filler}</p><p>We collect these kinds of your personal data:</p><ul>{items}</ul>")
+    assert any("We collect these kinds" in p and "number 0" in p for p in seen)

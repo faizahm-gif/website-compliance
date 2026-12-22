@@ -22,3 +22,4 @@ Spec: `../spec.md`
 - python.org's saved notices (31,000 characters), read with small differences in the prompt and pages: a pass in 49 seconds, later review. The pass rested on the quote "Information that you provide to us directly", which names no kind of data: the quote check shows that a quote is real, not that it proves the point. The last review, in 159 seconds, came from quotes stitched from several sentences or left empty. Measure both in ticket 12.
 - Two scans lost the model's answer because the laptop went into standby after 5 idle minutes. An answer now has 240 seconds, after which the check goes to review. (Commit c7c1300 wrongly blames a length limit in the output schema.)
 - In these results `partial` is a missing part. A single part the model itself calls `partial` goes to review (D20).
+- After the review fixes: the same nine of ten, but 33 to 64 seconds each, on a laptop running on battery.

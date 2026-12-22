@@ -16,7 +16,7 @@ from playwright.async_api import TimeoutError as BrowserTimeout
 from playwright.async_api import async_playwright
 
 from anupalan.forms import COLLECT_FORMS, HAS_EMBEDDED_FORM, PREVENT_SUBMITTING, Form, leads_to_form
-from anupalan.notice import is_vendor, leads_to_policies, mentions_privacy, reads_as_notice, same_site
+from anupalan.notice import is_vendor, leads_to_policies, mentions_personal_data, mentions_privacy, reads_as_notice, same_site
 from anupalan.proxy import filtering_proxy
 from anupalan.robots import BOT_NAME, Access, Robots
 from anupalan.settings import Settings
@@ -60,6 +60,21 @@ COLLECT_HEADINGS = """
 """
 
 
+# The text of collapsed sections, which `innerText` leaves out. Menus and pop-ups aren't part of a page's own text.
+COLLECT_HIDDEN_TEXT = """
+() => {
+  const skipped = "script, style, noscript, template, nav, header, footer, dialog, [role=dialog], [role=navigation]";
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  const hidden = [];
+  while (walker.nextNode()) {
+    const el = walker.currentNode.parentElement;
+    if (!el.closest(skipped) && !el.checkVisibility({ visibilityProperty: true })) hidden.push(walker.currentNode.data);
+  }
+  return hidden.join(" ");
+}
+"""
+
+
 class Purpose(StrEnum):
     """Why a page is visited, in the order that pages are visited."""
 
@@ -93,6 +108,8 @@ class Content:
     forms: list[Form] = field(default_factory=list)
     has_embedded_form: bool = False
     """A form from another service, which can't be read."""
+    hides_personal_data_text: bool = False
+    """A collapsed section says something about personal data, which `text` leaves out."""
 
 
 @dataclass(frozen=True)
@@ -221,6 +238,7 @@ async def _read(page: BrowserPage) -> Content:
         links=[_link(raw) for raw in await page.evaluate(COLLECT_LINKS)],
         forms=[Form.read(raw) for raw in _clean_all(await page.evaluate(COLLECT_FORMS))],
         has_embedded_form=await page.evaluate(HAS_EMBEDDED_FORM),
+        hides_personal_data_text=mentions_personal_data(await page.evaluate(COLLECT_HIDDEN_TEXT)),
     )
 
 

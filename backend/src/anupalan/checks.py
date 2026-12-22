@@ -39,8 +39,10 @@ class Check:
     run: Callable[["Check", Crawl, Policy], Awaitable[Outcome]]
     area: Area = Area.privacy
 
-    def passed(self, title: str | None = None) -> PassedCheck:
-        return PassedCheck(id=self.id, area=self.area, title=title or self.title, clause_ids=self.clause_ids)
+    def passed(self, title: str | None = None, evidence: list[Evidence] | None = None) -> PassedCheck:
+        return PassedCheck(
+            id=self.id, area=self.area, title=title or self.title, clause_ids=self.clause_ids, evidence=evidence or []
+        )
 
     def not_assessed(self, reason: NotAssessedReason) -> NotAssessedCheck:
         return NotAssessedCheck(
@@ -94,6 +96,20 @@ def own_notices(crawl: Crawl) -> list[Visit]:
         if link.is_notice and link.url not in (page.url, page.final_url)
     }
     return [v for v in crawl.visits if v.url in linked and _is_own_notice(v, crawl)]
+
+
+def _why_notice_is_unread(crawl: Crawl) -> NotAssessedReason | None:
+    """Why part of the notice may not have been read. Until all of it has, nothing in it can be called missing."""
+    notices = own_notices(crawl)
+    linked = [v for v in crawl.visits if v.purpose in (Purpose.notice, Purpose.policies) and not v.is_missing_status]
+    if unread := [v for v in linked if not v.opened]:
+        return _why_unread(unread)
+    others = [v for v in linked if v.purpose == Purpose.notice and v not in notices]
+    hidden = any(
+        notice.content.hides_personal_data_text or any(link.is_notice and not link.url for link in notice.links)
+        for notice in notices
+    )
+    return NotAssessedReason.unclear if others or hidden or crawl.unvisited_policies else None
 
 
 def reachable_notice(check: Check, crawl: Crawl) -> Outcome:
@@ -276,21 +292,30 @@ class NoticeReading:
 
         answers = [(part, await policy.ask(part.question, self.topic, check.clause_ids)) for part in self.parts]
         gaps = [part for part, answer in answers if answer.verdict == Verdict.absent]
-        if not gaps:
-            is_complete = all(answer.verdict == Verdict.present for _, answer in answers)
-            return check.passed() if is_complete else check.not_assessed(NotAssessedReason.unclear)
-        # What the notice does say comes first, as the place to add what is missing.
+        undecided = [part for part, answer in answers if answer.verdict not in (Verdict.present, Verdict.absent)]
         said = [Evidence(answer.evidence) for _, answer in answers if answer.evidence]
+        if not gaps:
+            return check.not_assessed(NotAssessedReason.unclear) if undecided else check.passed(evidence=said)
+        if not policy.is_all_english:
+            return check.not_assessed(NotAssessedReason.language)
+        if reason := _why_notice_is_unread(crawl):
+            return check.not_assessed(reason)
+        # What the notice does say comes first, as the place to add what is missing.
         unsaid = [Evidence(AbsenceEvidence(kind="absence", url=policy.label, searched=part.searched)) for part in gaps]
         return check.finding(
             title=self.all_missing_title if len(gaps) == len(self.parts) > 1 else gaps[0].missing_title,
-            explanation=" ".join(part.missing for part in gaps),
+            explanation=" ".join(
+                [part.missing for part in gaps]
+                + [f"The scan could not tell whether it covers {part.searched}." for part in undecided]
+                + ["From 13 May 2027, a request for consent has to come with a notice that says so."]
+            ),
             evidence=said + unsaid,
             fix=self.fix,
             method=CheckMethod.llm,
         )
 
 
+# The rules come first, so that their results don't wait for the language model.
 CHECKS = [
     Check(
         id="c1",
@@ -300,8 +325,15 @@ CHECKS = [
         run=_by_rule(reachable_notice),
     ),
     Check(
+        id="c6",
+        title="Forms that collect personal data have no pre-ticked or bundled consent",
+        severity=Severity.high,
+        clause_ids=["dpdp-6-1"],
+        run=_by_rule(fair_consent_in_forms),
+    ),
+    Check(
         id="c2",
-        title="The privacy notice lists the personal data collected and what it is used for",
+        title="The privacy notice says what personal data is collected and what it is used for",
         severity=Severity.high,
         clause_ids=["dpdp-5-1", "dpdpr-3"],
         run=NoticeReading(
@@ -327,12 +359,5 @@ CHECKS = [
             all_missing_title="The privacy notice doesn't say what personal data is collected or why",
             fix="List each kind of personal data with its purpose, for example “Phone number: to send delivery updates”.",
         ),
-    ),
-    Check(
-        id="c6",
-        title="Forms that collect personal data have no pre-ticked or bundled consent",
-        severity=Severity.high,
-        clause_ids=["dpdp-6-1"],
-        run=_by_rule(fair_consent_in_forms),
     ),
 ]

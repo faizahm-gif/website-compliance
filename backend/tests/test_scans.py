@@ -39,7 +39,7 @@ def test_a_reachable_privacy_notice_passes(client):
     scan = scan_site(client, "compliant")
     assert scan["status"] == "complete"
     assert scan["findings"] == []
-    assert [(c["id"], c["clauseIds"]) for c in scan["passed"]] == [("c1", ["dpdp-5-1"]), ("c2", ["dpdp-5-1", "dpdpr-3"]), ("c6", ["dpdp-6-1"])]
+    assert [(c["id"], c["clauseIds"]) for c in scan["passed"]] == [("c1", ["dpdp-5-1"]), ("c6", ["dpdp-6-1"]), ("c2", ["dpdp-5-1", "dpdpr-3"])]
     assert scan["pagesVisited"] == ["/", "/legal/privacy", "/about"]
     assert scan["finishedAt"] >= scan["startedAt"]
 
@@ -90,7 +90,7 @@ def test_an_unreachable_site_needs_review_and_is_not_called_clean(client):
         pass  # Stopped again, so nothing answers at this address.
     scan = finish(client, start(client, url))
     assert (scan["status"], scan["findings"], scan["passed"]) == ("complete", [], [])
-    assert [(c["id"], c["reason"]) for c in scan["notAssessed"]] == [("c1", "unreachable"), ("c2", "unreachable"), ("c6", "unreachable")]
+    assert [(c["id"], c["reason"]) for c in scan["notAssessed"]] == [("c1", "unreachable"), ("c6", "unreachable"), ("c2", "unreachable")]
     [privacy] = [a for a in scan["agents"] if a["agent"] == "privacy"]
     assert privacy["note"] == "0 potential issues, 3 to review"
 

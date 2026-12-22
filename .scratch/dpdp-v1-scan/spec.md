@@ -100,7 +100,7 @@ Checks that passed are listed too. Checks the system couldn't decide appear sepa
 
 ### Outcomes
 
-- **Verdicts (new):** `present` becomes a pass. `absent` and `partial` become findings, and the explanation says which. `unclear` becomes not assessed.
+- **Verdicts (new):** `present` becomes a pass. `absent` and `partial` become findings, and the explanation says which. For a check asked in parts, a missing part is what makes it partial, and `partial` for a single part goes to review (D20). `unclear` becomes not assessed.
 - **Quote check:** a non-empty quote must appear word for word in the crawled text, otherwise the verdict becomes `unclear`. `present` and `partial` require a quote; `absent` may have none and is reported with absence evidence **(new)**.
 - **No notice found (new):** C1 becomes a finding. C2–C4 are not assessed with reason `unreachable`, so that one missing page doesn't produce four findings.
 - **No personal-data form found (new):** C6 passes, and its title says that no such form was found on the pages visited.

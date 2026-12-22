@@ -8,6 +8,7 @@ import { useLaws } from "../lib/useLaws";
 import { usePageTitle } from "../lib/usePageTitle";
 import { useScan } from "../lib/useScan";
 import type { Finding, Law, NotAssessedReason, Scan, Severity } from "../lib/types";
+import EvidenceBlock from "../components/Evidence";
 import FindingEntry from "../components/FindingEntry";
 import DutiesStart from "../components/DutiesStart";
 import Message from "../components/Message";
@@ -16,7 +17,7 @@ import NotFound from "./NotFound";
 
 const NOT_ASSESSED_REASON: Record<NotAssessedReason, string> = {
   unclear: "The evidence did not give a clear answer.",
-  language: "The policy is not in English, so its text was not assessed.",
+  language: "Not all of the policy is in English, so its text could not be fully assessed.",
   robots: "The site's robots.txt does not allow the pages this check needs.",
   unreachable: "The pages this check needs could not be read.",
 };
@@ -246,6 +247,13 @@ function ReportPage({ scan }: { scan: Scan }) {
                   <div>
                     <p>{p.title}</p>
                     {p.clauseIds.length > 0 && <p className="text-sm text-ink-soft">{p.clauseIds.map(cite).join("; ")}</p>}
+                    {!!p.evidence?.length && (
+                      <div className="mt-3 space-y-3">
+                        {p.evidence.map((e, i) => (
+                          <EvidenceBlock key={i} evidence={e} />
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </li>
               ))}

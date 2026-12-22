@@ -123,6 +123,8 @@ class PassedCheck(Model):
     area: Area
     title: str
     clause_ids: list[str]
+    evidence: list[Evidence] = []
+    """The words a language model relied on, so that a reader can judge them. Rules leave it empty."""
 
 
 class NotAssessedReason(StrEnum):
