@@ -136,8 +136,9 @@ def test_a_policy_with_a_section_about_privacy_is_not_read_as_the_notice(client,
     assert "c2" in {finding["id"] for finding in scan["findings"]}
 
 
-def test_an_absent_answer_with_an_invented_quote_goes_to_review(client, judge):
-    judge.answer = lambda *_: {"verdict": "absent", "quote": "We never say what we collect."}
+@pytest.mark.parametrize("quote", [DATA, "We never say what we collect."], ids=["real", "invented"])
+def test_an_absent_answer_with_a_quote_contradicts_itself_and_goes_to_review(client, judge, quote):
+    judge.answer = lambda *_: {"verdict": "absent", "quote": quote}
     assert c2(client)[0] == "unclear"
 
 

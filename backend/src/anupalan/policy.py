@@ -11,7 +11,8 @@ from anupalan.contract import Clause, TextEvidence
 from anupalan.crawler import Visit
 from anupalan.embeddings import embed_passages, embed_query
 from anupalan.judge import Judge, ModelUnavailable, Verdict
-from anupalan.wording import english_share
+from anupalan.quotes import PLAIN, is_denied, one_line, text_evidence
+from anupalan.wording import english_share, found
 
 logger = logging.getLogger(__name__)
 
@@ -19,24 +20,25 @@ PASSAGE_LENGTH = 1000
 ROUNDS = (4, 10, 10)
 """How many passages the judge reads at a time. The first few usually hold the answer, and each takes seconds to read."""
 MIN_QUOTE_WORDS = 3
-CONTEXT_LENGTH = 160
 MAX_REPEATED_LINE = 200
-
-_NEGATION = re.compile(r"\b(not|never|no|cannot|without)\b|n't\b", re.IGNORECASE)
-_SENTENCE_END = re.compile(r"[.!?:;]\s")
-
-# Models often straighten punctuation when they copy. Each character maps to one, so positions stay the same.
-_PLAIN = str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"', "–": "-", "—": "-", "‑": "-"})
 
 
 @dataclass(frozen=True)
 class Answer:
     verdict: Verdict
     evidence: TextEvidence | None = None
+    by_rule: bool = False
 
 
-def _one_line(text: str) -> str:
-    return " ".join(text.split())
+@dataclass(frozen=True)
+class Question:
+    text: str
+    topic: str
+    """Ranks the passages of a long notice. Questions with the same topic read the same passages."""
+    words: re.Pattern[str] | None = None
+    """What an answer nearly always mentions. A notice that mentions it is never said to be silent."""
+    needs_words: bool = False
+    """Nothing can answer the question without the words."""
 
 
 def split_passages(text: str) -> list[str]:
@@ -46,7 +48,7 @@ def split_passages(text: str) -> list[str]:
     """
     pieces: list[str] = []
     current = ""
-    for line in filter(None, (_one_line(line) for line in text.splitlines())):
+    for line in filter(None, (one_line(line) for line in text.splitlines())):
         while len(line) > PASSAGE_LENGTH:
             cut = line.rfind(". ", 0, PASSAGE_LENGTH) + 1 or line.rfind(" ", 0, PASSAGE_LENGTH)
             cut = cut if cut > 0 else PASSAGE_LENGTH
@@ -84,37 +86,49 @@ class Policy:
     def label(self) -> str:
         return ", ".join(dict.fromkeys(notice.label for notice in self._notices))
 
-    async def ask(self, question: str, topic: str, clause_ids: list[str]) -> Answer:
+    async def ask(self, question: Question, clause_ids: list[str]) -> Answer:
         """Whether the notice does one thing. `present` or `absent` when that is certain, otherwise `unclear`.
 
-        `absent` leads to a finding, so it needs every passage to have been read, and no quote that isn't in the notice.
+        `absent` leads to a finding, so it needs every passage to have been read, and no quote.
         """
-        passages = await self._ranked(topic)
+        words = question.words
+        mentions = [p for p in self._passages if words and found(words, p)]
+        if question.needs_words and not mentions:
+            return Answer(Verdict.absent, by_rule=True)
+        passages = await self._ranked(question.topic, mentions or self._passages)
         rounds = [passages[sum(ROUNDS[:i]) : sum(ROUNDS[: i + 1])] for i in range(len(ROUNDS))]
         clauses = [self._clauses[clause_id] for clause_id in clause_ids]
-        is_absent = len(passages) <= sum(ROUNDS)
+        is_absent = not mentions and len(passages) <= sum(ROUNDS)
         for shown in filter(None, rounds):
-            judgement = await self._judge.judge(question, clauses, shown)
+            judgement = await self._judge.judge(question.text, clauses, shown)
             logger.info("Scan %s: %s, %r (%s)", self._scan_id, judgement.verdict, judgement.quote, judgement.reason)
             evidence = self._find(judgement.quote)
+            if question.needs_words and evidence and not found(words, evidence.marks[0]):
+                evidence = None
             if judgement.verdict == Verdict.present and evidence:
                 return Answer(Verdict.present, evidence)
-            is_invented = bool(judgement.quote.strip()) and not evidence
-            is_absent = is_absent and judgement.verdict == Verdict.absent and not is_invented
+            # An answer of "nothing says so" that quotes something, real or invented, contradicts itself.
+            is_absent = is_absent and judgement.verdict == Verdict.absent and not judgement.quote.strip()
         return Answer(Verdict.absent if is_absent else Verdict.unclear)
 
-    async def _ranked(self, topic: str) -> list[str]:
-        """The passages, those closest to the topic first. A short notice is read whole, in its own order."""
+    async def _ranked(self, topic: str, wanted: list[str]) -> list[str]:
+        """The wanted passages, those closest to the topic first.
+
+        A short notice is read whole and in its own order, so that the model can reuse its work for every question.
+        """
         if len(self._passages) <= ROUNDS[0]:
             return self._passages
+        if len(wanted) <= ROUNDS[0]:
+            return wanted
         try:
             vectors = [] if self._embedded else await asyncio.to_thread(embed_passages, self._passages)
-            wanted = await asyncio.to_thread(embed_query, topic)
+            direction = await asyncio.to_thread(embed_query, topic)
         except Exception as error:  # The libraries raise many kinds when the model is missing or damaged.
             raise ModelUnavailable(f"{type(error).__name__}: {error}") from error
-        return await asyncio.to_thread(self._rank, vectors, wanted)
+        ranked = await asyncio.to_thread(self._rank, vectors, direction)
+        return [passage for passage in ranked if passage in wanted]
 
-    def _rank(self, vectors: list[list[float]], wanted: list[float]) -> list[str]:
+    def _rank(self, vectors: list[list[float]], direction: list[float]) -> list[str]:
         with self._pool.connection() as conn:
             if not self._embedded:
                 rows = zip(self._passages, vectors, strict=True)
@@ -126,28 +140,22 @@ class Policy:
                 self._embedded = True
             ranked = conn.execute(
                 "SELECT text FROM policy_passages WHERE scan_id = %s ORDER BY embedding <=> %s::vector",
-                (self._scan_id, str(wanted)),
+                (self._scan_id, str(direction)),
             )
             return [text for (text,) in ranked]
 
     def _find(self, quote: str) -> TextEvidence | None:
         """The quote in its place on the page, or None when the page doesn't say it or says the opposite."""
-        wanted = _one_line(quote).strip("\"'“”‘’ ").translate(_PLAIN)
+        wanted = one_line(quote).strip("\"'“”‘’ ").translate(PLAIN)
         if len(wanted.split()) < MIN_QUOTE_WORDS:
             return None
         for notice in self._notices:
-            page = _one_line(notice.text)
-            at = page.translate(_PLAIN).find(wanted)
+            page = one_line(notice.text)
+            at = page.translate(PLAIN).find(wanted)
             if at < 0:
                 continue
             # "collect your name" can be cut from "We do not collect your name".
-            if _NEGATION.search(_SENTENCE_END.split(page[:at].translate(_PLAIN))[-1]):
+            if is_denied(page, at):
                 continue
-            end = at + len(wanted)
-            start, stop = max(0, at - CONTEXT_LENGTH), min(len(page), end + CONTEXT_LENGTH)
-            # Start and stop at whole words.
-            start = page.find(" ", start, at) + 1 if start else 0
-            stop = page.rfind(" ", end, stop) if stop < len(page) and page.rfind(" ", end, stop) > 0 else stop
-            excerpt = f"{'…' if start else ''}{page[start:stop]}{'…' if stop < len(page) else ''}"
-            return TextEvidence(kind="text", url=notice.label, excerpt=excerpt, marks=[page[at:end]])
+            return text_evidence(notice, at, at + len(wanted))
         return None

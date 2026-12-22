@@ -21,7 +21,7 @@ def start(client, url):
 
 
 def finish(client, scan_id):
-    deadline = time.monotonic() + 30
+    deadline = time.monotonic() + 90  # Several browsers at once can be slow to start.
     while time.monotonic() < deadline:
         scan = client.get(f"/api/scans/{scan_id}").json()
         if scan["status"] != "running":
@@ -39,7 +39,7 @@ def test_a_reachable_privacy_notice_passes(client):
     scan = scan_site(client, "compliant")
     assert scan["status"] == "complete"
     assert scan["findings"] == []
-    assert [(c["id"], c["clauseIds"]) for c in scan["passed"]] == [("c1", ["dpdp-5-1"]), ("c6", ["dpdp-6-1"]), ("c2", ["dpdp-5-1", "dpdpr-3"])]
+    assert [(c["id"], c["clauseIds"]) for c in scan["passed"]] == [("c1", ["dpdp-5-1"]), ("c6", ["dpdp-6-1"]), ("c2", ["dpdp-5-1", "dpdpr-3"]), ("c3", ["dpdp-5-1", "dpdp-6-4", "dpdpr-3", "dpdpr-14-1"]), ("c4", ["dpdp-5-1", "dpdpr-3"]), ("c5", ["dpdp-8-9", "dpdpr-9"])]
     assert scan["pagesVisited"] == ["/", "/legal/privacy", "/about"]
     assert scan["finishedAt"] >= scan["startedAt"]
 
@@ -63,7 +63,7 @@ def test_a_notice_link_to_a_missing_page_is_a_finding_that_names_the_page(client
 
 def test_pages_built_by_javascript_are_rendered_before_reading(client):
     scan = scan_site(client, "js-notice")
-    assert scan["findings"] == []
+    assert "c1" not in {finding["id"] for finding in scan["findings"]}
     assert "c1" in {c["id"] for c in scan["passed"]}
 
 
@@ -90,9 +90,9 @@ def test_an_unreachable_site_needs_review_and_is_not_called_clean(client):
         pass  # Stopped again, so nothing answers at this address.
     scan = finish(client, start(client, url))
     assert (scan["status"], scan["findings"], scan["passed"]) == ("complete", [], [])
-    assert [(c["id"], c["reason"]) for c in scan["notAssessed"]] == [("c1", "unreachable"), ("c6", "unreachable"), ("c2", "unreachable")]
+    assert [(c["id"], c["reason"]) for c in scan["notAssessed"]] == [(check, "unreachable") for check in ("c1", "c6", "c2", "c3", "c4", "c5")]
     [privacy] = [a for a in scan["agents"] if a["agent"] == "privacy"]
-    assert privacy["note"] == "0 potential issues, 3 to review"
+    assert privacy["note"] == "0 potential issues, 6 to review"
 
 
 def test_empty_optional_fields_are_left_out(client):
@@ -127,7 +127,8 @@ def test_progress_is_streamed_until_the_scan_ends(client):
 
 def test_the_stream_of_a_finished_scan_sends_it_once(client):
     scan = scan_site(client, "compliant")
-    assert client.get(f"/api/scans/{scan['id']}/events").text.count("data: ") == 1
+    assert client.get(f"/api/scans/{scan['id']}/events").text.startswith("data: ")
+    assert client.get(f"/api/scans/{scan['id']}/events").text.count("\n\ndata: ") == 0
 
 
 def test_an_unknown_scan_is_not_found(client):

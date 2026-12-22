@@ -19,12 +19,13 @@ from anupalan.contract import (
     PassedCheck,
     Severity,
 )
+from anupalan.contact import find_data_contact, may_have_contact_elsewhere, mentions_contact
 from anupalan.crawler import Crawl, Purpose, Visit
 from anupalan.forms import Choice, Doubt, Problem
 from anupalan.judge import Verdict
 from anupalan.notice import is_placeholder, is_vendor, may_mention_personal_data, names_site, same_site
-from anupalan.policy import Policy
-from anupalan.wording import is_latin
+from anupalan.policy import Policy, Question
+from anupalan.wording import is_latin, pattern
 
 Outcome = Finding | PassedCheck | NotAssessedCheck
 
@@ -264,7 +265,7 @@ def _by_rule(rule: Callable[[Check, Crawl], Outcome]) -> Callable[[Check, Crawl,
 class NoticePart:
     """One thing a notice has to say. Small models answer one simple question far better than a compound one."""
 
-    question: str
+    question: Question
     searched: str
     """What was looked for, as the report puts it when nothing was found."""
     missing_title: str
@@ -275,11 +276,10 @@ class NoticePart:
 class NoticeReading:
     """A check the judge decides by reading the privacy notice, one part at a time."""
 
-    topic: str
-    """Ranks the passages of a long notice. All parts share it, so that they read the same passages."""
     parts: list[NoticePart]
-    all_missing_title: str
     fix: str
+    duty: str = "From 13 May 2027, a request for consent has to come with a notice that says so."
+    all_missing_title: str | None = None
 
     async def __call__(self, check: Check, crawl: Crawl, policy: Policy) -> Outcome:
         if not policy.is_found:
@@ -290,30 +290,67 @@ class NoticeReading:
         if not policy.is_readable:
             return check.not_assessed(NotAssessedReason.language)
 
-        answers = [(part, await policy.ask(part.question, self.topic, check.clause_ids)) for part in self.parts]
+        answers = [(part, await policy.ask(part.question, check.clause_ids)) for part in self.parts]
         gaps = [part for part, answer in answers if answer.verdict == Verdict.absent]
         undecided = [part for part, answer in answers if answer.verdict not in (Verdict.present, Verdict.absent)]
         said = [Evidence(answer.evidence) for _, answer in answers if answer.evidence]
         if not gaps:
             return check.not_assessed(NotAssessedReason.unclear) if undecided else check.passed(evidence=said)
-        if not policy.is_all_english:
-            return check.not_assessed(NotAssessedReason.language)
-        if reason := _why_notice_is_unread(crawl):
+        if reason := _why_nothing_is_missing(crawl, policy):
             return check.not_assessed(reason)
         # What the notice does say comes first, as the place to add what is missing.
         unsaid = [Evidence(AbsenceEvidence(kind="absence", url=policy.label, searched=part.searched)) for part in gaps]
+        is_all_missing = len(gaps) == len(self.parts)
         return check.finding(
-            title=self.all_missing_title if len(gaps) == len(self.parts) > 1 else gaps[0].missing_title,
+            title=self.all_missing_title if is_all_missing and self.all_missing_title else gaps[0].missing_title,
             explanation=" ".join(
                 [part.missing for part in gaps]
                 + [f"The scan could not tell whether it covers {part.searched}." for part in undecided]
-                + ["From 13 May 2027, a request for consent has to come with a notice that says so."]
+                + [self.duty]
             ),
             evidence=said + unsaid,
             fix=self.fix,
-            method=CheckMethod.llm,
+            method=CheckMethod.rule
+            if all(answer.by_rule for _, answer in answers if answer.verdict == Verdict.absent)
+            else CheckMethod.llm,
         )
 
+
+def _why_nothing_is_missing(crawl: Crawl, policy: Policy) -> NotAssessedReason | None:
+    """Why the notice can't be said to lack something, if part of it wasn't read."""
+    return _why_notice_is_unread(crawl) if policy.is_all_english else NotAssessedReason.language
+
+
+@dataclass(frozen=True)
+class ContactSearch:
+    """Looks for a contact by its wording on every page, and asks the judge about the notice only if that fails."""
+
+    reading: NoticeReading
+
+    async def __call__(self, check: Check, crawl: Crawl, policy: Policy) -> Outcome:
+        notices = own_notices(crawl)
+        if contact := find_data_contact(crawl, notices):
+            return check.passed(evidence=[Evidence(contact)])
+        is_elsewhere = may_have_contact_elsewhere(crawl, notices)
+        if notices and not mentions_contact(notices) and not is_elsewhere:
+            if reason := _why_nothing_is_missing(crawl, policy):
+                return check.not_assessed(reason)
+            [part] = self.reading.parts
+            return check.finding(
+                title=part.missing_title,
+                explanation=f"{part.missing} {self.reading.duty}",
+                evidence=[Evidence(AbsenceEvidence(kind="absence", url=policy.label, searched=part.searched))],
+                fix=self.reading.fix,
+                method=CheckMethod.rule,
+            )
+        outcome = await self.reading(check, crawl, policy)
+        if isinstance(outcome, Finding) and is_elsewhere:
+            return check.not_assessed(NotAssessedReason.unclear)
+        return outcome
+
+
+_WHAT_AND_WHY = "the personal data we collect, such as name, email and phone number, and what we use it for"
+_YOUR_CHOICES = "how to withdraw your consent, and how to see, correct or erase your personal data"
 
 # The rules come first, so that their results don't wait for the language model.
 CHECKS = [
@@ -337,19 +374,24 @@ CHECKS = [
         severity=Severity.high,
         clause_ids=["dpdp-5-1", "dpdpr-3"],
         run=NoticeReading(
-            topic="the personal data we collect, such as name, email and phone number, and what we use it for",
             parts=[
                 NoticePart(
-                    question="Does the notice name at least one specific kind of personal data that the site collects, "
-                    "such as name, email address, phone number or payment details?",
+                    question=Question(
+                        "Does the notice name at least one specific kind of personal data that the site collects, "
+                        "such as name, email address, phone number or payment details?",
+                        topic=_WHAT_AND_WHY,
+                    ),
                     searched="the kinds of personal data collected, such as name, email address and phone number",
                     missing_title="The privacy notice doesn't say what personal data is collected",
                     missing="The notice doesn't name the kinds of personal data the site collects, so visitors can't "
                     "know what they are agreeing to share.",
                 ),
                 NoticePart(
-                    question="Does the notice say at least one specific thing that the collected information is used "
-                    "for, such as delivering orders or sending receipts?",
+                    question=Question(
+                        "Does the notice say at least one specific thing that the collected information is used "
+                        "for, such as delivering orders or sending receipts?",
+                        topic=_WHAT_AND_WHY,
+                    ),
                     searched="what the information is used for, such as delivering orders, payments and support",
                     missing_title="The privacy notice doesn't say what personal data is used for",
                     missing="The notice doesn't say what the site uses personal data for, so visitors can't know what "
@@ -358,6 +400,96 @@ CHECKS = [
             ],
             all_missing_title="The privacy notice doesn't say what personal data is collected or why",
             fix="List each kind of personal data with its purpose, for example “Phone number: to send delivery updates”.",
+        ),
+    ),
+    Check(
+        id="c3",
+        title="The privacy notice explains how to withdraw consent and exercise rights",
+        severity=Severity.high,
+        clause_ids=["dpdp-5-1", "dpdp-6-4", "dpdpr-3", "dpdpr-14-1"],
+        run=NoticeReading(
+            parts=[
+                NoticePart(
+                    question=Question(
+                        "Does the notice say how people can withdraw their consent to the use of their personal data, "
+                        "such as an email address to write to or a setting to change?",
+                        topic=_YOUR_CHOICES,
+                        words=pattern(r"\bwithdr[ae]w", r"\brevo(ke|cation)", r"\bopt(ing)?[ -]?out\b", r"\bunsubscribe"),
+                    ),
+                    searched="how to withdraw consent, such as an email address or a setting",
+                    missing_title="The privacy notice doesn't say how to withdraw consent",
+                    missing="The notice doesn't say how visitors can take back their consent to the use of their data.",
+                ),
+                NoticePart(
+                    question=Question(
+                        "Does the notice say how people can ask to see, correct or erase their personal data, such as "
+                        "an email address to write to or a form?",
+                        topic=_YOUR_CHOICES,
+                        words=pattern(
+                            r"\bcorrect(ed|ion|ing)?\b", r"\beras(e|ure|ing)", r"\bdelet(e|ed|ion|ing)\b", r"\brectif",
+                            r"\byour (legal |data )?rights\b", r"\bright to\b",
+                        ),
+                    ),
+                    searched="how to ask to see, correct or erase personal data",
+                    missing_title="The privacy notice doesn't say how to exercise rights over personal data",
+                    missing="The notice doesn't say how visitors can ask to see, correct or erase their data.",
+                ),
+            ],
+            all_missing_title="The privacy notice doesn't say how to withdraw consent or exercise rights",
+            fix="Say how visitors can withdraw consent, as easily as they gave it, and how they can ask to see, correct "
+            "or erase their data. Name a link or an email address for each.",
+        ),
+    ),
+    Check(
+        id="c4",
+        title="The privacy notice explains how to complain to the Data Protection Board",
+        severity=Severity.medium,
+        clause_ids=["dpdp-5-1", "dpdpr-3"],
+        run=NoticeReading(
+            parts=[
+                NoticePart(
+                    question=Question(
+                        "Does the notice tell people that they can complain to the Data Protection Board of India, "
+                        "or how to do so? Complaints to the company or to another authority don't count.",
+                        topic="complaints to the Data Protection Board of India",
+                        words=pattern(
+                            r"\b(data )?protection board\b", r"\bboard of india\b", r"\bDPBI?\b", r"\bthe board\b(?! of directors)",
+                            r"\bprotection authority of india\b",
+                        ),
+                        needs_words=True,
+                    ),
+                    searched="complaints to the Data Protection Board",
+                    missing_title="The privacy notice doesn't say how to complain to the Data Protection Board",
+                    missing="The notice doesn't tell visitors how they can complain to the Data Protection Board if "
+                    "their data is misused.",
+                )
+            ],
+            fix="Say that visitors can complain to the Data Protection Board of India, and how to reach it.",
+        ),
+    ),
+    Check(
+        id="c5",
+        title="Contact details are published for questions about personal data",
+        severity=Severity.medium,
+        clause_ids=["dpdp-8-9", "dpdpr-9"],
+        run=ContactSearch(
+            NoticeReading(
+                parts=[
+                    NoticePart(
+                        question=Question(
+                            "Does the notice tell people how to contact the site with questions about their personal "
+                            "data or privacy, such as an email address, a phone number or a contact page?",
+                            topic="whom to contact with questions about privacy: email address, phone number, officer",
+                        ),
+                        searched="an email address, phone number or contact page for questions about personal data",
+                        missing_title="No contact is published for questions about personal data",
+                        missing="Visitors can't find out whom to ask about the use of their data.",
+                    )
+                ],
+                fix="Publish the name or role, email address and phone number of a person who can answer questions "
+                "about personal data, in the privacy notice and on the contact page.",
+                duty="From 13 May 2027, a site has to publish the contact details of someone who can answer them.",
+            )
         ),
     ),
 ]

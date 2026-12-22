@@ -41,11 +41,18 @@ def database_url(worker_id, testrun_uid):
     return make_conninfo(SERVER_URL, dbname=name)
 
 
+def quote_the_answer(question, passages):
+    """Finds a line about the subject of the question, or else quotes the start of the notice."""
+    subject = next((s for s in ("withdraw", "erase", "Board") if s in question), "")
+    lines = [line for passage in passages for line in passage.splitlines()]
+    return {"verdict": "present", "quote": next((line for line in lines if subject and subject in line), " ".join(passages[0].split()[:8]))}
+
+
 class FakeJudge:
     """Stands in for the language model. Tests set `answer`, a function of the question and the passages."""
 
     def __init__(self):
-        self.answer = lambda question, passages: {"verdict": "present", "quote": " ".join(passages[0].split()[:8])}
+        self.answer = quote_the_answer
 
     async def judge(self, question, clauses, passages):
         answer = self.answer(question, passages)

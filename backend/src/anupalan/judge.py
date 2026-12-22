@@ -54,15 +54,15 @@ class OllamaJudge:
 
     async def judge(self, question: str, clauses: list[Clause], passages: list[str]) -> Judgement:
         tag = self._tag
-        # Ollama reuses its work on the part of a prompt that is the same as last time. So what changes least comes
-        # first, and the question last.
+        # Ollama reuses its work on the part of a prompt that is the same as last time. So the notice, which
+        # every check reads, comes first, and the question last.
         law = "\n\n".join(f"{clause.ref} {clause.heading}\n{clause.text}" for clause in clauses)
         notice = "\n\n".join(f"<{tag}>\n{passage}\n</{tag}>" for passage in passages)
         request = {
             "model": self._settings.judge_model,
             "messages": [
                 {"role": "system", "content": INSTRUCTIONS.format(tag=tag)},
-                {"role": "user", "content": f"The law:\n{law}\n\nThe notice:\n{notice}\n\nQuestion: {question}"},
+                {"role": "user", "content": f"The notice:\n{notice}\n\nThe law:\n{law}\n\nQuestion: {question}"},
             ],
             "format": Judgement.model_json_schema(),
             "think": False,
