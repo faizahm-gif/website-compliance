@@ -2,11 +2,15 @@ import { useMemo, useState } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
 import clsx from "clsx";
 import { Check, CircleHelp, Download, Printer } from "lucide-react";
-import { AREA_LABEL, AREA_ORDER, formatDate, getLaw } from "../lib/laws";
-import { hostOf, useScan } from "../lib/useScan";
-import type { Finding, NotAssessedReason, Scan, Severity } from "../lib/types";
+import { AREA_LABEL, AREA_ORDER, LAW_NAME, formatDate } from "../lib/laws";
+import { hostOf } from "../lib/url";
+import { useLaws } from "../lib/useLaws";
+import { usePageTitle } from "../lib/usePageTitle";
+import { useScan } from "../lib/useScan";
+import type { Finding, Law, NotAssessedReason, Scan, Severity } from "../lib/types";
 import FindingEntry from "../components/FindingEntry";
-import { clauseCitation } from "../components/ClauseNote";
+import DutiesStart from "../components/DutiesStart";
+import Message from "../components/Message";
 import { SEVERITY_BG, SEVERITY_LABEL, SeverityIcon } from "../components/Severity";
 import NotFound from "./NotFound";
 
@@ -19,14 +23,17 @@ const NOT_ASSESSED_REASON: Record<NotAssessedReason, string> = {
   unreachable: "The pages this check needs could not be read.",
 };
 
-function exportJson(scan: Scan) {
+function exportJson(scan: Scan, laws: Law[], cite: (clauseId: string) => string) {
+  const citations = (c: { clauseIds: string[] }) => c.clauseIds.map(cite);
   const report = {
     url: scan.url,
     scannedAt: new Date(scan.startedAt).toISOString(),
-    laws: scan.lawIds.map((id) => ({ id, name: getLaw(id).title, version: getLaw(id).versionDate })),
-    findings: scan.findings.map((f) => ({ ...f, citations: f.clauseIds.map(clauseCitation) })),
-    passed: scan.passed,
-    notAssessed: scan.notAssessed.map((c) => ({ ...c, citations: c.clauseIds.map(clauseCitation) })),
+    laws: laws
+      .filter((law) => scan.lawIds.includes(law.id))
+      .map((law) => ({ id: law.id, name: law.title, version: law.versionDate, versionNote: law.versionNote })),
+    findings: scan.findings.map((f) => ({ ...f, citations: citations(f) })),
+    passed: scan.passed.map((c) => ({ ...c, citations: citations(c) })),
+    notAssessed: scan.notAssessed.map((c) => ({ ...c, citations: citations(c) })),
     disclaimer: "Potential issues from externally observable evidence. Not legal advice.",
   };
   const blob = new Blob([JSON.stringify(report, null, 2)], { type: "application/json" });
@@ -52,15 +59,29 @@ function SeverityBar({ findings }: { findings: Finding[] }) {
 }
 
 export default function Report() {
-  const { id } = useParams();
-  const scan = useScan(id);
+  const { id = "" } = useParams();
+  const state = useScan(id);
+
+  switch (state.status) {
+    case "loading":
+      return <Message title="Loading the report…" />;
+    case "missing":
+      return <NotFound what="scan" />;
+    case "failed":
+      return <Message title="The report could not be loaded">{state.message}</Message>;
+    case "ready":
+      if (state.scan.status !== "complete") return <Navigate to={`/scans/${state.scan.id}`} replace />;
+      return <ReportPage scan={state.scan} />;
+  }
+}
+
+function ReportPage({ scan }: { scan: Scan }) {
+  const { status: lawsStatus, laws, cite } = useLaws();
+  usePageTitle(`Report for ${hostOf(scan.url)}`);
   const [shown, setShown] = useState<Set<Severity>>(new Set(SEVERITIES));
-  const [open, setOpen] = useState<Set<string>>(() => new Set(scan?.findings[0] ? [scan.findings[0].id] : []));
+  const [open, setOpen] = useState<Set<string>>(() => new Set(scan.findings.slice(0, 1).map((f) => f.id)));
 
-  const visible = useMemo(() => (scan?.findings ?? []).filter((f) => shown.has(f.severity)), [scan, shown]);
-
-  if (!scan) return <NotFound what="scan" />;
-  if (scan.status === "running") return <Navigate to={`/scans/${scan.id}`} replace />;
+  const visible = useMemo(() => scan.findings.filter((f) => shown.has(f.severity)), [scan, shown]);
 
   const counts = Object.fromEntries(SEVERITIES.map((s) => [s, scan.findings.filter((f) => f.severity === s).length])) as Record<Severity, number>;
   const allOpen = visible.length > 0 && visible.every((f) => open.has(f.id));
@@ -84,7 +105,7 @@ export default function Report() {
   const issues =
     scan.findings.length === 0
       ? "No potential issues found."
-      : `${scan.findings.length} potential issues: ${SEVERITIES.filter((s) => counts[s]).map((s) => `${counts[s]} ${s}`).join(", ")}.`;
+      : `${scan.findings.length} potential issue${scan.findings.length === 1 ? "" : "s"}: ${SEVERITIES.filter((s) => counts[s]).map((s) => `${counts[s]} ${s}`).join(", ")}.`;
   const summary = toReview ? `${issues} ${toReview} check${toReview === 1 ? " needs" : "s need"} human review.` : issues;
 
   return (
@@ -110,19 +131,21 @@ export default function Report() {
           <dt className="text-ink-soft">Scanned</dt>
           <dd>{formatDate(scan.startedAt)}</dd>
           <dt className="text-ink-soft">Pages</dt>
-          <dd>{scan.pagesVisited.length} public pages</dd>
+          <dd>{scan.pagesVisited.length} public page{scan.pagesVisited.length === 1 ? "" : "s"}</dd>
           <dt className="text-ink-soft">Laws</dt>
           <dd>
             <ul className="grid grid-cols-[auto_auto] justify-start gap-x-4 gap-y-0.5">
               {scan.lawIds.map((lid) => {
-                const law = getLaw(lid);
+                const law = laws.find((l) => l.id === lid);
                 return (
                   <li key={lid} className="col-span-2 grid grid-cols-subgrid">
-                    <Link to={`/laws/${lid}`} className="whitespace-nowrap hover:underline">{law.shortName}</Link>
-                    <span className="whitespace-nowrap text-ink-soft">
-                      <span className="sr-only">text of </span>
-                      {formatDate(law.versionDate)}
-                    </span>
+                    <Link to={`/laws/${lid}`} className="whitespace-nowrap hover:underline">{LAW_NAME[lid]}</Link>
+                    {law && (
+                      <span className="whitespace-nowrap text-ink-soft">
+                        <span className="sr-only">text of </span>
+                        {formatDate(law.versionDate)}
+                      </span>
+                    )}
                   </li>
                 );
               })}
@@ -130,6 +153,10 @@ export default function Report() {
           </dd>
         </dl>
       </header>
+
+      <div className="mt-8">
+        <DutiesStart />
+      </div>
 
       <div className="sticky top-0 z-10 -mx-5 mt-10 border-y border-rule bg-paper/95 px-5 py-3 backdrop-blur sm:-mx-8 sm:px-8 print:hidden">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -160,7 +187,7 @@ export default function Report() {
             <button type="button" onClick={() => window.print()} className="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium text-ink-soft hover:bg-surface hover:text-ink">
               <Printer className="size-4" aria-hidden="true" /> Print
             </button>
-            <button type="button" onClick={() => exportJson(scan)} className="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium text-ink-soft hover:bg-surface hover:text-ink">
+            <button type="button" onClick={() => exportJson(scan, laws, cite)} disabled={lawsStatus !== "ready"} className="disabled:opacity-50 flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium text-ink-soft hover:bg-surface hover:text-ink">
               <Download className="size-4" aria-hidden="true" /> Download JSON
             </button>
           </div>
@@ -202,7 +229,7 @@ export default function Report() {
                 <div>
                   <p>{c.title}</p>
                   <p className="text-sm text-ink-soft">{NOT_ASSESSED_REASON[c.reason]}</p>
-                  {c.clauseIds.length > 0 && <p className="text-sm text-ink-soft">{c.clauseIds.map(clauseCitation).join("; ")}</p>}
+                  {c.clauseIds.length > 0 && <p className="text-sm text-ink-soft">{c.clauseIds.map(cite).join("; ")}</p>}
                 </div>
               </li>
             ))}
@@ -214,7 +241,7 @@ export default function Report() {
         <section aria-labelledby="passed-heading">
           <h2 id="passed-heading" className="text-[1.2rem] font-bold">Checks that passed</h2>
           {scan.passed.length === 0 ? (
-            <p className="mt-3 text-ink-soft">None recorded for the laws chosen.</p>
+            <p className="mt-3 text-ink-soft">None.</p>
           ) : (
             <ul className="mt-3 space-y-2.5">
               {scan.passed.map((p) => (
@@ -222,7 +249,7 @@ export default function Report() {
                   <Check className="mt-0.5 size-5 shrink-0 text-pass" aria-hidden="true" />
                   <div>
                     <p>{p.title}</p>
-                    {p.clauseIds.length > 0 && <p className="text-sm text-ink-soft">{p.clauseIds.map(clauseCitation).join("; ")}</p>}
+                    {p.clauseIds.length > 0 && <p className="text-sm text-ink-soft">{p.clauseIds.map(cite).join("; ")}</p>}
                   </div>
                 </li>
               ))}

@@ -1,19 +1,24 @@
 import { Link } from "react-router-dom";
+import Message from "../components/Message";
+import { usePageTitle } from "../lib/usePageTitle";
 
-export default function NotFound({ what = "page" }: { what?: "page" | "scan" | "law" }) {
-  const copy = {
-    page: { title: "There is no page at this address", body: "Check the address, or start from a new scan." },
-    scan: { title: "This scan isn't saved here", body: "Scans are kept in this browser only. It may have been run elsewhere or deleted." },
-    law: { title: "This law isn't in the library", body: "Choose one of the laws the checker has stored." },
-  }[what];
+const COPY = {
+  page: { title: "There is no page at this address", body: "Check the address, or start from a new scan." },
+  scan: { title: "There is no scan at this address", body: "Check the link, or start a new scan." },
+  law: { title: "This law isn't in the library", body: "Choose one of the laws the checker has stored." },
+};
+
+export default function NotFound({ what = "page" }: { what?: keyof typeof COPY }) {
+  const { title, body } = COPY[what];
+  usePageTitle("Not found");
   return (
-    <div className="mx-auto max-w-6xl px-5 py-20 sm:px-8">
-      <h1 className="text-[2rem] font-bold tracking-[-0.02em]">{copy.title}</h1>
-      <p className="mt-2 text-ink-soft">{copy.body}</p>
+    <Message title={title}>
+      <p>{body}</p>
       <div className="mt-6 flex gap-5 font-semibold text-indigo-deep">
         <Link to="/" className="underline underline-offset-4">Start a new scan</Link>
-        {what !== "page" && <Link to={what === "law" ? "/laws" : "/scans"} className="underline underline-offset-4">{what === "law" ? "Browse laws" : "See your scans"}</Link>}
+        {what === "law" && <Link to="/laws" className="underline underline-offset-4">Browse laws</Link>}
+        {what === "scan" && <Link to="/scans" className="underline underline-offset-4">See your scans</Link>}
       </div>
-    </div>
+    </Message>
   );
 }

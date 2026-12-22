@@ -11,8 +11,8 @@ Then, in `backend/`:
 ```bash
 uv run playwright install chromium --only-shell                      # the crawler's browser
 uv run python -m anupalan.laws                                       # load the DPDP Act and Rules
-uv run uvicorn --factory anupalan.api:create_app --port 8000         # http://127.0.0.1:8000/api/laws
-uv run pytest -n 4                                                   # uses its own databases
+uv run uvicorn --factory anupalan.api:create_app --port 8000 --timeout-graceful-shutdown 3
+uv run pytest -n 4                                                   # uses its own databases; set ANUPALAN_TEST_RUN=a, b… for runs at the same time
 ```
 
 Set `ANUPALAN_DATABASE_URL` to use another Postgres server. The tests drop and recreate databases on it whose names start with `anupalan_test`.

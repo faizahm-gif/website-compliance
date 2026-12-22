@@ -58,6 +58,23 @@
   to { background-size: 100% 100%; }
 }
 
+/* Caret for the example address typed into the empty scan field. Blinks a few times, then goes. */
+.typing-caret {
+  display: inline-block;
+  width: 0.06em;
+  height: 0.95em;
+  margin-left: 0.04em;
+  vertical-align: -0.12em;
+  background: var(--color-indigo);
+}
+.typing-caret[data-done] {
+  animation: blink-caret 1s step-end 3 forwards;
+}
+@keyframes blink-caret {
+  0% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 1ms !important;

@@ -1,54 +1,44 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { Link, NavLink, useLocation, useParams } from "react-router-dom";
 import clsx from "clsx";
 import { ExternalLink } from "lucide-react";
-import { fetchLaws } from "../lib/api";
-import { AREA_LABEL, LAWS, formatDate } from "../lib/laws";
-import type { Law } from "../lib/types";
+import Message from "../components/Message";
+import { AREA_LABEL, COMING_SOON, LAW_NAME, formatDate } from "../lib/laws";
+import { useLaws } from "../lib/useLaws";
+import { usePageTitle } from "../lib/usePageTitle";
 import NotFound from "./NotFound";
 
 export default function Library() {
   const { lawId } = useParams();
   const { hash } = useLocation();
-  const [laws, setLaws] = useState<Law[]>();
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    fetchLaws().then(setLaws, () => setFailed(true));
-  }, []);
+  const { status, laws } = useLaws();
+  usePageTitle("Laws");
 
   useEffect(() => {
     if (hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: "center" });
   }, [hash, lawId, laws]);
 
-  if (failed || !laws?.length) {
+  const upcoming = COMING_SOON.find((id) => id === lawId);
+  if (upcoming) {
     return (
-      <div className="mx-auto max-w-6xl px-5 py-12 sm:px-8">
-        <h1 className="text-[2.2rem] font-bold tracking-[-0.03em]">Laws</h1>
-        <p role="status" className="mt-4 max-w-2xl text-ink-soft">
-          {failed
-            ? "The law texts could not be loaded. Check that the backend is running, then reload this page."
-            : laws
-              ? "No law texts are stored yet."
-              : "Loading the law texts…"}
-        </p>
-      </div>
-    );
-  }
-
-  const law = lawId ? laws.find((l) => l.id === lawId) : laws[0];
-  const upcoming = LAWS.find((l) => l.id === lawId);
-  if (!law && upcoming) {
-    return (
-      <div className="mx-auto max-w-6xl px-5 py-12 sm:px-8">
-        <h1 className="text-[2.2rem] font-bold tracking-[-0.03em]">{upcoming.shortName}</h1>
-        <p className="mt-4 max-w-2xl text-ink-soft">
+      <Message title={LAW_NAME[upcoming]}>
+        <p>
           Coming soon. This law is not checked yet, so its text is not stored.{" "}
           <Link to="/laws" className="font-semibold text-indigo-deep underline underline-offset-2">See the stored laws</Link>
         </p>
-      </div>
+      </Message>
     );
   }
+  if (status === "loading") return <Message title="Loading the law texts…" />;
+  if (status === "failed") {
+    return (
+      <Message title="The law texts could not be loaded">
+        <p>Check that the backend is running, then reload this page.</p>
+      </Message>
+    );
+  }
+  if (!laws.length) return <Message title="No law texts are stored yet" />;
+  const law = lawId ? laws.find((l) => l.id === lawId) : laws[0];
   if (!law) return <NotFound what="law" />;
 
   return (

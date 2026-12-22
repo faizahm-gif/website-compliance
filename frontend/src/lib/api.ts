@@ -1,235 +1,97 @@
 /*
- * Backend API. The laws are real. Scans are still a mock that runs in the browser
- * with timed steps until the backend can run them. Keep the exported function
- * signatures when swapping in real fetch calls to /api.
+ * The backend API. Scans are stored by the backend. This browser only keeps the
+ * IDs of the scans started in it, because v1 has no accounts.
  */
-import { getClause, getLaw } from "./laws";
-import { SAMPLE_FINDINGS, SAMPLE_NOT_ASSESSED, SAMPLE_PAGES, SAMPLE_PASSED, SAMPLE_URL, DEFAULT_LAWS } from "./sample";
-import type { AgentId, AgentRun, Area, Finding, Law, LawId, LogLine, NotAssessedCheck, Scan } from "./types";
+import { CHECKED_LAWS } from "./laws";
+import type { Law, Scan, ScanCreated, ScanRequest } from "./types";
 
-export async function fetchLaws(): Promise<Law[]> {
-  const response = await fetch("/api/laws");
-  if (!response.ok) throw new Error(`GET /api/laws returned ${response.status}`);
-  return response.json();
+const UNREACHABLE = "The backend could not be reached. Check that it is running, then try again.";
+
+/** An error whose message can be shown to the user. */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status?: number,
+  ) {
+    super(message);
+  }
 }
 
-const STORAGE_KEY = "anupalan.scans.v1";
-const CHECKER_AREA: Partial<Record<AgentId, Area>> = {
-  privacy: "privacy",
-  cookies: "cookies",
-  accessibility: "accessibility",
-  ecommerce: "ecommerce",
-};
-
-type Listener = (scan: Scan) => void;
-const listeners = new Map<string, Set<Listener>>();
-const scans = new Map<string, Scan>(load().map((s) => [s.id, s]));
-
-function load(): Scan[] {
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  let response: Response;
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    const saved: Scan[] = raw ? JSON.parse(raw) : [];
-    // Scans saved before the contract had this list don't include it.
-    return saved.map((s) => ({ ...s, notAssessed: s.notAssessed ?? [] }));
+    response = await fetch(path, init);
+  } catch {
+    throw new ApiError(UNREACHABLE);
+  }
+  if (response.ok) return response.json();
+  const body = await response.json().catch(() => null);
+  const fallback = response.status >= 500 ? UNREACHABLE : "The request was not accepted.";
+  throw new ApiError(typeof body?.detail === "string" ? body.detail : fallback, response.status);
+}
+
+export const fetchLaws = () => request<Law[]>("/api/laws");
+
+export const fetchScan = (id: string) => request<Scan>(`/api/scans/${encodeURIComponent(id)}`);
+
+export async function startScan(url: string): Promise<string> {
+  const body: ScanRequest = { url, lawIds: CHECKED_LAWS };
+  const { id } = await request<ScanCreated>("/api/scans", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  saveIds([id, ...savedIds()]);
+  return id;
+}
+
+/** Calls `onScan` with the whole scan now and after each change. Returns a function that stops. */
+export function watchScan(id: string, onScan: (scan: Scan) => void, onLost: () => void): () => void {
+  const events = new EventSource(`/api/scans/${encodeURIComponent(id)}/events`);
+  events.onmessage = (event) => {
+    const scan: Scan = JSON.parse(event.data);
+    // The stream ends with the scan. Close it, or the browser would reconnect.
+    if (scan.status !== "running") events.close();
+    onScan(scan);
+  };
+  // The browser reconnects by itself, and the first message after that clears the warning.
+  events.onerror = onLost;
+  return () => events.close();
+}
+
+const STORAGE_KEY = "anupalan.scan-ids.v1";
+
+function savedIds(): string[] {
+  try {
+    const ids: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "[]");
+    return Array.isArray(ids) ? ids.filter((id) => typeof id === "string") : [];
   } catch {
     return [];
   }
 }
 
-function persist() {
-  const finished = [...scans.values()].filter((s) => s.status !== "running" && !s.isSample);
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(finished));
-}
-
-function emit(scan: Scan) {
-  listeners.get(scan.id)?.forEach((fn) => fn(scan));
-}
-
-function update(id: string, change: (s: Scan) => Partial<Scan>) {
-  const current = scans.get(id);
-  if (!current) return;
-  const next = { ...current, ...change(current) };
-  scans.set(id, next);
-  emit(next);
-  if (next.status !== "running") persist();
-}
-
-function setAgent(id: string, agent: AgentId, status: AgentRun["status"], note?: string) {
-  update(id, (s) => ({
-    agents: s.agents.map((a) => (a.agent === agent ? { ...a, status, note: note ?? a.note } : a)),
-  }));
-}
-
-function log(id: string, agent: LogLine["agent"], text: string) {
-  update(id, (s) => ({ log: [...s.log, { at: Date.now(), agent, text }] }));
-}
-
-export function normaliseUrl(input: string): string | null {
-  const trimmed = input.trim();
-  if (!trimmed) return null;
+function saveIds(ids: string[]) {
   try {
-    const url = new URL(/^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`);
-    if (!url.hostname.includes(".")) return null;
-    return url.origin + (url.pathname === "/" ? "" : url.pathname);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(ids));
   } catch {
-    return null;
+    // Storage is off or full. The scan still runs, it just won't be listed.
   }
 }
 
-/** Areas covered by the selected laws decide which checker agents run. */
-export function coveredAreas(lawIds: LawId[]): Set<Area> {
-  return new Set(lawIds.flatMap((id) => getLaw(id).areas));
-}
-
-/** Citation required: a result is kept only if one of its clauses is in a selected law. */
-function citedIn<T extends Finding | NotAssessedCheck>(lawIds: LawId[], results: T[]): T[] {
-  return results.flatMap((result) => {
-    const [first, ...rest] = result.clauseIds.filter((id) => lawIds.includes(clauseLaw(id)));
-    return first ? [{ ...result, clauseIds: [first, ...rest] }] : [];
-  });
-}
-
-function clauseLaw(clauseId: string): LawId {
-  const clause = getClause(clauseId);
-  if (!clause) throw new Error(`Unknown clause: ${clauseId}`);
-  return clause.lawId;
-}
-
-export function startScan(url: string, lawIds: LawId[]): string {
-  const id = Math.random().toString(36).slice(2, 10);
-  const areas = coveredAreas(lawIds);
-  const agents: AgentRun[] = (["crawler", "privacy", "cookies", "accessibility", "ecommerce", "report"] as AgentId[]).map(
-    (agent) => {
-      const area = CHECKER_AREA[agent];
-      if (area && !areas.has(area)) return { agent, status: "skipped", note: "No selected rule covers this area" };
-      return { agent, status: "queued" };
-    },
+/** The scans started in this browser, newest first. Leaves out any the backend no longer has. */
+export async function listScans(): Promise<Scan[]> {
+  const scans = await Promise.all(
+    savedIds().map((id) =>
+      fetchScan(id).catch((error) => {
+        if (error instanceof ApiError && error.status === 404) return null;
+        throw error;
+      }),
+    ),
   );
-  scans.set(id, {
-    id,
-    url,
-    lawIds,
-    startedAt: Date.now(),
-    status: "running",
-    agents,
-    log: [],
-    pagesVisited: [],
-    findings: [],
-    passed: [],
-    notAssessed: [],
-  });
-  simulate(id, lawIds);
-  return id;
+  return scans.filter((scan) => scan !== null);
 }
 
-function simulate(id: string, lawIds: LawId[]) {
-  const steps: [number, () => void][] = [];
-  let t = 300;
-  const at = (delay: number, fn: () => void) => {
-    t += delay;
-    steps.push([t, fn]);
-  };
-
-  at(0, () => {
-    setAgent(id, "crawler", "running");
-    log(id, "crawler", "Read robots.txt: crawling allowed, /admin excluded");
-  });
-  for (const page of SAMPLE_PAGES) {
-    at(380, () => {
-      update(id, (s) => ({ pagesVisited: [...s.pagesVisited, page] }));
-      log(id, "crawler", `Visited ${page}`);
-    });
-  }
-  at(400, () => {
-    setAgent(id, "crawler", "done", `${SAMPLE_PAGES.length} pages, 31 cookies, 112 requests`);
-    log(id, "crawler", "Saved text, cookies, scripts and forms as evidence");
-  });
-
-  const scan = scans.get(id)!;
-  const willRun = (a: AgentId) => scan.agents.find((r) => r.agent === a)?.status === "queued";
-  at(300, () => {
-    if (willRun("ecommerce")) log(id, "orchestrator", "Cart and checkout found, so this is a shop. Adding e-commerce checks");
-    const running = scan.agents.filter((a) => CHECKER_AREA[a.agent] && willRun(a.agent)).map((a) => a.agent);
-    log(id, "orchestrator", `Running ${running.length} checkers in parallel`);
-    running.forEach((a) => setAgent(id, a, "running"));
-  });
-
-  const findings = citedIn(lawIds, SAMPLE_FINDINGS);
-  const count = (area: Area) => findings.filter((f) => f.area === area).length;
-  const script: [AgentId, string[]][] = [
-    ["cookies", ["Compared requests before and after the banner", "Matched 3 hosts to a tracker list"]],
-    ["accessibility", ["Ran axe-core on 8 pages", "Grouped 39 nodes into rules"]],
-    ["ecommerce", ["Looked for seller details, refund terms and grievance officer"]],
-    ["privacy", ["Retrieved 9 clauses for notice, consent and rights", "Read the privacy policy against each clause"]],
-  ];
-  for (const [agent, lines] of script) {
-    if (!willRun(agent)) continue;
-    for (const line of lines) at(520, () => log(id, agent, line));
-    const n = count(CHECKER_AREA[agent]!);
-    at(260, () => setAgent(id, agent, "done", n === 0 ? "No potential issues" : `${n} potential issue${n === 1 ? "" : "s"}`));
-  }
-
-  at(400, () => {
-    setAgent(id, "report", "running");
-    log(id, "report", "Merging findings and attaching clause citations");
-  });
-  at(900, () => {
-    const areas = coveredAreas(lawIds);
-    setAgent(id, "report", "done", `${findings.length} findings, every one cited`);
-    update(id, () => ({
-      status: "complete",
-      finishedAt: Date.now(),
-      findings,
-      passed: SAMPLE_PASSED.filter((p) => areas.has(p.area)),
-      notAssessed: citedIn(lawIds, SAMPLE_NOT_ASSESSED),
-    }));
-  });
-
-  for (const [delay, fn] of steps) setTimeout(fn, delay);
-}
-
-export function getScan(id: string): Scan | undefined {
-  if (id === "sample") return sampleScan();
-  return scans.get(id);
-}
-
-export function listScans(): Scan[] {
-  return [...scans.values()].sort((a, b) => b.startedAt - a.startedAt);
-}
-
-export function deleteScan(id: string) {
-  scans.delete(id);
-  persist();
-}
-
-export function subscribe(id: string, fn: Listener): () => void {
-  let set = listeners.get(id);
-  if (!set) listeners.set(id, (set = new Set()));
-  set.add(fn);
-  return () => set.delete(fn);
-}
-
-let sample: Scan | undefined;
-function sampleScan(): Scan {
-  if (sample) return sample;
-  const started = Date.parse("2026-12-18T10:42:00+05:30");
-  sample = {
-    id: "sample",
-    url: SAMPLE_URL,
-    lawIds: [...DEFAULT_LAWS, "gdpr"],
-    startedAt: started,
-    finishedAt: started + 94_000,
-    status: "complete",
-    agents: (["crawler", "privacy", "cookies", "accessibility", "ecommerce", "report"] as AgentId[]).map((agent) => ({
-      agent,
-      status: "done",
-    })),
-    log: [],
-    pagesVisited: SAMPLE_PAGES,
-    findings: SAMPLE_FINDINGS,
-    passed: SAMPLE_PASSED,
-    notAssessed: SAMPLE_NOT_ASSESSED,
-    isSample: true,
-  };
-  return sample;
+/** Takes a scan off this browser's list. The report stays available at its address. */
+export function forgetScan(id: string) {
+  saveIds(savedIds().filter((saved) => saved !== id));
 }

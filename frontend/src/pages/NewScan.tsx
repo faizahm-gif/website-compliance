@@ -1,45 +1,47 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import clsx from "clsx";
 import { Check } from "lucide-react";
-import { AREA_LABEL, AREA_ORDER, LAWS } from "../lib/laws";
-import { coveredAreas, normaliseUrl, startScan } from "../lib/api";
-import { DEFAULT_LAWS, SAMPLE_FINDINGS } from "../lib/sample";
-import type { LawId } from "../lib/types";
+import { startScan } from "../lib/api";
+import { COMING_SOON, LAW_NAME } from "../lib/laws";
+import { SAMPLE_SCAN } from "../lib/sample";
+import { normaliseUrl } from "../lib/url";
+import { usePageTitle } from "../lib/usePageTitle";
+import DutiesStart from "../components/DutiesStart";
 import FindingEntry from "../components/FindingEntry";
+import TypedPlaceholder from "../components/TypedPlaceholder";
+
+const EXAMPLE_URL = "yourshop.in";
 
 const STEPS = [
-  { title: "Collect evidence", body: "A crawler visits the home, privacy, terms, contact and checkout pages and records text, cookies, scripts, network requests and forms." },
-  { title: "Find the clauses", body: "For each check, the relevant clauses are retrieved from the stored text of the laws you chose, with the version date." },
-  { title: "Check each area", body: "Separate checkers look at data protection, cookies, accessibility and e-commerce. Fixed rules run first; AI reads policy text only where judgment is needed." },
+  { title: "Collect evidence", body: "A crawler opens the home page, then privacy, legal and footer links, up to 10 pages. It reads each page the way a visitor's browser shows it." },
+  { title: "Find the clauses", body: "Each check is tied to fixed clauses of the DPDP Act and Rules, quoted from the official gazette text." },
+  { title: "Run the checks", body: "Fixed rules look for things like a reachable privacy notice. If the evidence is not clear enough to decide, the check is marked for human review." },
   { title: "Write the report", body: "Each potential issue comes with its evidence, the clause it relates to and a suggested fix. Anything without a clause to cite is left out." },
 ];
 
 export default function NewScan() {
   const navigate = useNavigate();
   const [url, setUrl] = useState("");
-  const [lawIds, setLawIds] = useState<LawId[]>(DEFAULT_LAWS);
-  const [errors, setErrors] = useState<{ url?: string; laws?: string }>({});
+  const [error, setError] = useState<string>();
+  const [starting, setStarting] = useState(false);
+  usePageTitle("New scan");
 
-  const areas = useMemo(() => coveredAreas(lawIds), [lawIds]);
-  const sample = SAMPLE_FINDINGS[0];
-
-  function toggle(id: LawId) {
-    setLawIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
-    setErrors((e) => ({ ...e, laws: undefined }));
-  }
-
-  function submit(e: FormEvent) {
+  async function submit(e: FormEvent) {
     e.preventDefault();
     const normalised = normaliseUrl(url);
-    const next = {
-      url: normalised ? undefined : "Enter a full web address, like yourshop.in",
-      laws: lawIds.length ? undefined : "Choose at least one law to check against.",
-    };
-    setErrors(next);
-    if (next.url || next.laws || !normalised) return;
-    const id = startScan(normalised, LAWS.map((l) => l.id).filter((x) => lawIds.includes(x)));
-    navigate(`/scans/${id}`);
+    if (!normalised) {
+      setError(`Enter a full web address, like ${EXAMPLE_URL}`);
+      return;
+    }
+    setError(undefined);
+    setStarting(true);
+    try {
+      navigate(`/scans/${await startScan(normalised)}`);
+    } catch (e) {
+      setError((e as Error).message);
+      setStarting(false);
+    }
   }
 
   return (
@@ -49,80 +51,64 @@ export default function NewScan() {
           <h1 className="sr-only">Start a compliance scan</h1>
           <div className="max-w-5xl text-[clamp(2rem,5.2vw,3.6rem)] leading-[1.18] font-bold tracking-[-0.03em]">
             <label htmlFor="url" className="mr-[0.3em]">Check</label>
-            <span className="inline-block w-full max-w-[13em] align-baseline">
+            <span className="relative inline-block w-full max-w-[13em] align-baseline">
               <input
                 id="url"
                 type="text"
                 inputMode="url"
                 autoComplete="url"
                 spellCheck={false}
-                placeholder="yourshop.in"
+                placeholder={EXAMPLE_URL}
                 value={url}
                 onChange={(e) => {
                   setUrl(e.target.value);
-                  setErrors((x) => ({ ...x, url: undefined }));
+                  setError(undefined);
                 }}
-                aria-invalid={!!errors.url}
-                aria-describedby={errors.url ? "url-error" : undefined}
+                aria-invalid={!!error}
+                aria-describedby={error ? "url-error" : undefined}
                 className={clsx(
-                  "w-full border-b-[3px] bg-transparent pb-0.5 font-bold text-indigo placeholder:text-ink/25 focus:outline-none",
-                  errors.url ? "border-high" : "border-ink/80 focus:border-indigo",
+                  "peer w-full border-b-[3px] bg-transparent pb-0.5 font-bold text-indigo placeholder:text-transparent focus:placeholder:text-ink/25 focus:outline-none",
+                  error ? "border-high" : "border-ink/80 focus:border-indigo",
                 )}
               />
+              {!url && <TypedPlaceholder text={EXAMPLE_URL} />}
             </span>{" "}
             <span id="laws-label">against</span>
           </div>
-          {errors.url && (
+          {error && (
             <p id="url-error" role="alert" className="mt-3 text-[0.98rem] font-medium text-high">
-              {errors.url}
+              {error}
             </p>
           )}
 
-          <fieldset aria-labelledby="laws-label" aria-describedby="laws-help" className="mt-5 max-w-5xl">
-            <ul className="flex flex-wrap gap-2.5">
-              {LAWS.map((law) => {
-                const on = lawIds.includes(law.id);
-                return (
-                  <li key={law.id}>
-                    <label
-                      className={clsx(
-                        "group flex cursor-pointer items-center gap-2.5 rounded-full border-2 py-2.5 pr-5 pl-3.5 text-[clamp(1.02rem,1.6vw,1.3rem)] font-semibold tracking-[-0.01em] transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-indigo",
-                        on ? "border-indigo bg-indigo text-white" : "border-dashed border-ink/30 bg-transparent text-ink-soft hover:border-ink/60 hover:text-ink",
-                      )}
-                    >
-                      <input type="checkbox" className="sr-only" checked={on} onChange={() => toggle(law.id)} />
-                      <span
-                        aria-hidden="true"
-                        className={clsx("grid size-5 place-items-center rounded-full", on ? "bg-mark text-indigo-deep" : "border-2 border-current")}
-                      >
-                        {on && <Check className="size-3" strokeWidth={3.5} />}
-                      </span>
-                      {law.shortName}
-                      <span className="sr-only">, {law.title}, {law.jurisdiction}</span>
-                    </label>
-                  </li>
-                );
-              })}
+          <div className="mt-5 max-w-5xl">
+            <ul aria-labelledby="laws-label" className="flex flex-wrap gap-2.5 text-[clamp(1.02rem,1.6vw,1.3rem)] font-semibold tracking-[-0.01em]">
+              <li className="flex items-center gap-2.5 rounded-full border-2 border-indigo bg-indigo py-2.5 pr-5 pl-3.5 text-white">
+                <span aria-hidden="true" className="grid size-5 place-items-center rounded-full bg-mark text-indigo-deep">
+                  <Check className="size-3" strokeWidth={3.5} />
+                </span>
+                DPDP Act 2023 and Rules 2025
+              </li>
+              {COMING_SOON.map((id) => (
+                <li key={id} className="flex items-baseline gap-2 rounded-full border-2 border-dashed border-ink/20 px-5 py-2.5 text-ink-soft">
+                  {LAW_NAME[id]} <span className="text-[0.8rem] font-medium tracking-normal">coming soon</span>
+                </li>
+              ))}
             </ul>
-            <p id="laws-help" className="mt-6 max-w-[60ch] text-[1.12rem] leading-relaxed text-ink">
-              {areas.size === 0
-                ? "Choose at least one law to see what will be checked."
-                : `You get a list of potential issues in ${AREA_ORDER.filter((a) => areas.has(a)).map((a) => AREA_LABEL[a].toLowerCase()).join(", ").replace(/, ([^,]*)$/, " and $1")}, each with the evidence found and the clause it relates to.`}
-              {areas.has("ecommerce") && <span className="text-ink-soft"> E-commerce checks run only on sites with a cart or checkout.</span>}
+            <p className="mt-6 mb-5 max-w-[60ch] text-[1.12rem] leading-relaxed text-ink">
+              You get a list of potential data protection issues, each with the evidence found and the clause it
+              relates to.
             </p>
-            {errors.laws && (
-              <p role="alert" className="mt-2 text-[0.98rem] font-medium text-high">
-                {errors.laws}
-              </p>
-            )}
-          </fieldset>
+            <DutiesStart />
+          </div>
 
           <div className="mt-9 flex flex-wrap items-center gap-x-6 gap-y-3">
             <button
               type="submit"
-              className="rounded-lg bg-ink px-6 py-3.5 text-[1.05rem] font-semibold text-white transition-colors hover:bg-indigo-deep"
+              disabled={starting}
+              className="rounded-lg bg-ink px-6 py-3.5 text-[1.05rem] font-semibold text-white transition-colors hover:bg-indigo-deep disabled:opacity-60"
             >
-              Start scan
+              {starting ? "Starting…" : "Start scan"}
             </button>
             <p className="max-w-md text-sm leading-relaxed text-ink-soft">
               Public pages only. The crawler follows robots.txt, names itself and limits how fast it requests pages.
@@ -139,8 +125,8 @@ export default function NewScan() {
                 Every finding names the clause it relates to
               </h2>
               <p className="mt-2 text-[1.02rem] leading-relaxed text-ink-soft">
-                Here is one from a scan of a fictional craft shop. The marked words are what the checker read; the
-                margin quotes the law it compared them with.
+                Here is one from a sample report for a fictional craft shop. The marked words come from its privacy
+                notice; the margin quotes the law.
               </p>
             </div>
             <Link to="/scans/sample/report" className="font-semibold text-indigo-deep underline decoration-indigo/30 underline-offset-4 hover:decoration-indigo">
@@ -148,7 +134,7 @@ export default function NewScan() {
             </Link>
           </div>
           <div className="rounded-xl border border-rule px-5 sm:px-7">
-            <FindingEntry finding={sample} open drawMarks />
+            <FindingEntry finding={SAMPLE_SCAN.findings[0]} open drawMarks />
           </div>
         </div>
       </section>

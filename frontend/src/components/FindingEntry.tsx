@@ -2,8 +2,9 @@ import { useId } from "react";
 import clsx from "clsx";
 import { ChevronDown } from "lucide-react";
 import type { Finding } from "../lib/types";
+import { useLaws } from "../lib/useLaws";
 import EvidenceBlock from "./Evidence";
-import ClauseNote, { clauseCitation } from "./ClauseNote";
+import ClauseNote from "./ClauseNote";
 import { SEVERITY_BG, SeverityTag } from "./Severity";
 
 const METHOD_LABEL = {
@@ -24,6 +25,7 @@ interface Props {
  * the body, the clauses it relates to in the margin, linked by note numbers.
  */
 export default function FindingEntry({ finding, open, onToggle, drawMarks = false }: Props) {
+  const { cite } = useLaws();
   const panelId = useId();
   const headingId = useId();
 
@@ -31,7 +33,7 @@ export default function FindingEntry({ finding, open, onToggle, drawMarks = fals
     <article aria-labelledby={headingId} className="relative grid grid-cols-[4px_1fr] gap-x-5 border-b border-rule py-6 last:border-0 sm:gap-x-7">
       <div aria-hidden="true" className={clsx("rounded-full", SEVERITY_BG[finding.severity])} />
 
-      <div className="grid gap-x-10 gap-y-5 lg:grid-cols-[minmax(0,1fr)_17.5rem]">
+      <div className="grid gap-x-10 gap-y-5 lg:grid-cols-[minmax(0,1fr)_17.5rem] lg:grid-rows-[auto_1fr]">
         <header className="min-w-0">
           <div className="mb-1.5">
             <SeverityTag severity={finding.severity} />
@@ -57,7 +59,7 @@ export default function FindingEntry({ finding, open, onToggle, drawMarks = fals
           </h3>
           {!open && (
             <p className="mt-1.5 text-[0.9rem] text-ink-soft">
-              Relates to {finding.clauseIds.map(clauseCitation).join("; ")}
+              Relates to {finding.clauseIds.map(cite).join("; ")}
             </p>
           )}
         </header>

@@ -1,5 +1,6 @@
 """Scans through the HTTP API, against fixture sites served locally."""
 
+import json
 import time
 
 import pytest
@@ -111,7 +112,25 @@ def test_a_scan_interrupted_by_a_restart_is_marked_failed(database_url):
     assert "running" not in {a["status"] for a in scan["agents"]}
 
 
+def test_progress_is_streamed_until_the_scan_ends(client):
+    with serve_site("compliant") as url:
+        scan_id = start(client, url)
+        response = client.get(f"/api/scans/{scan_id}/events")
+    assert response.headers["content-type"].startswith("text/event-stream")
+    events = [json.loads(e.removeprefix("data: ")) for e in response.text.split("\n\n") if e.startswith("data: ")]
+    assert len(events) > 1
+    assert {e["status"] for e in events[:-1]} == {"running"}
+    assert events[-1] == client.get(f"/api/scans/{scan_id}").json()
+    assert events[-1]["status"] == "complete"
+
+
+def test_the_stream_of_a_finished_scan_sends_it_once(client):
+    scan = scan_site(client, "compliant")
+    assert client.get(f"/api/scans/{scan['id']}/events").text.count("data: ") == 1
+
+
 def test_an_unknown_scan_is_not_found(client):
+    assert client.get("/api/scans/nope/events").status_code == 404
     assert client.get("/api/scans/nope").status_code == 404
 
 

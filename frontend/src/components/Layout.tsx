@@ -1,5 +1,7 @@
-import { NavLink, Outlet, Link } from "react-router-dom";
+import { useEffect } from "react";
+import { NavLink, Outlet, Link, useLocation } from "react-router-dom";
 import clsx from "clsx";
+import ErrorBoundary from "./ErrorBoundary";
 
 const NAV = [
   { to: "/", label: "New scan", end: true },
@@ -7,7 +9,7 @@ const NAV = [
   { to: "/laws", label: "Laws", end: false },
 ];
 
-export function Logo({ className }: { className?: string }) {
+function Logo({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 32 32" aria-hidden="true" className={className}>
       <rect width="32" height="32" rx="7" fill="var(--color-indigo)" />
@@ -18,6 +20,11 @@ export function Logo({ className }: { className?: string }) {
 }
 
 export default function Layout() {
+  const { pathname, hash } = useLocation();
+  useEffect(() => {
+    if (!hash) window.scrollTo(0, 0);
+  }, [pathname, hash]);
+
   return (
     <div className="flex min-h-dvh flex-col">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:bg-surface focus:px-3 focus:py-2">
@@ -53,7 +60,9 @@ export default function Layout() {
       </header>
 
       <main id="main" className="flex-1">
-        <Outlet />
+        <ErrorBoundary key={pathname}>
+          <Outlet />
+        </ErrorBoundary>
       </main>
 
       <footer className="border-t border-rule">

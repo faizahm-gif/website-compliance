@@ -2,8 +2,11 @@ import { useEffect, useRef } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
 import clsx from "clsx";
 import { Check, Minus, X } from "lucide-react";
-import { hostOf, useScan } from "../lib/useScan";
-import type { AgentId, AgentRun, LogLine } from "../lib/types";
+import Message from "../components/Message";
+import type { AgentId, AgentRun, LogLine, Scan } from "../lib/types";
+import { hostOf } from "../lib/url";
+import { usePageTitle } from "../lib/usePageTitle";
+import { useScan } from "../lib/useScan";
 import NotFound from "./NotFound";
 
 const AGENT_NAME: Record<LogLine["agent"], string> = {
@@ -62,20 +65,35 @@ function AgentLine({ run }: { run: AgentRun }) {
 }
 
 export default function ScanProgress() {
-  const { id } = useParams();
-  const scan = useScan(id);
-  const logEnd = useRef<HTMLLIElement>(null);
+  const { id = "" } = useParams();
+  const state = useScan(id);
 
+  switch (state.status) {
+    case "loading":
+      return <Message title="Loading the scan…" />;
+    case "missing":
+      return <NotFound what="scan" />;
+    case "failed":
+      return <Message title="The scan could not be loaded">{state.message}</Message>;
+    case "ready":
+      if (state.scan.isSample) return <Navigate to="/scans/sample/report" replace />;
+      return <Progress scan={state.scan} connectionLost={state.connectionLost} />;
+  }
+}
+
+function Progress({ scan, connectionLost }: { scan: Scan; connectionLost: boolean }) {
+  const log = useRef<HTMLOListElement>(null);
   useEffect(() => {
-    logEnd.current?.scrollIntoView({ block: "nearest" });
-  }, [scan?.log.length]);
-
-  if (!scan) return <NotFound what="scan" />;
-  if (scan.isSample) return <Navigate to="/scans/sample/report" replace />;
+    // Scroll the log itself, not the page.
+    log.current?.scrollTo({ top: log.current.scrollHeight });
+  }, [scan.log.length]);
 
   const run = (a: AgentId) => scan.agents.find((r) => r.agent === a)!;
   const done = scan.status === "complete";
+  const failed = scan.status === "failed";
   const host = hostOf(scan.url);
+  const heading = done ? "Scanned" : failed ? "Could not finish scanning" : "Scanning";
+  usePageTitle(`${heading} ${host}`);
   const stages: { title: string; agents: AgentId[] }[] = [
     { title: "Collect evidence", agents: ["crawler"] },
     { title: "Check each area", agents: CHECKERS },
@@ -85,7 +103,7 @@ export default function ScanProgress() {
   return (
     <div className="mx-auto max-w-6xl px-5 py-12 sm:px-8">
       <h1 className="text-[clamp(1.8rem,4vw,2.6rem)] leading-tight font-bold tracking-[-0.03em] break-words">
-        <span className="font-medium text-ink-soft">{done ? "Scanned" : "Scanning"} </span>
+        <span className="font-medium text-ink-soft">{heading} </span>
         {host}
       </h1>
 
@@ -109,11 +127,25 @@ export default function ScanProgress() {
           </ol>
 
           <div aria-live="polite" className="mt-10">
+            {connectionLost && scan.status === "running" && (
+              <p className="rounded-xl border border-dashed border-ink/30 px-6 py-4 text-ink-soft">
+                The connection to the backend was lost. Trying again. The scan may still be running.
+              </p>
+            )}
+            {failed && (
+              <div className="rounded-xl border-2 border-high/40 bg-surface px-6 py-5">
+                <p className="text-[1.15rem] font-semibold">This scan stopped before it finished, so there is no report.</p>
+                <p className="mt-1.5 text-ink-soft">{scan.log.at(-1)?.text}. This says nothing about the website.</p>
+                <Link to="/" className="mt-4 inline-block rounded-lg bg-ink px-5 py-3 font-semibold text-white transition-colors hover:bg-indigo-deep">
+                  Start a new scan
+                </Link>
+              </div>
+            )}
             {done && (
               <div className="rounded-xl bg-indigo-wash px-6 py-5">
                 <p className="text-[1.15rem] font-semibold">
                   {scan.findings.length === 0
-                    ? "No potential issues found for the laws you chose."
+                    ? "No potential issues found."
                     : `${scan.findings.length} potential issue${scan.findings.length === 1 ? "" : "s"} found, each tied to a clause.`}
                 </p>
                 {scan.notAssessed.length > 0 && (
@@ -134,7 +166,7 @@ export default function ScanProgress() {
 
         <section aria-labelledby="log-heading" className="min-w-0">
           <h2 id="log-heading" className="text-[1.1rem] font-semibold">What the agents are doing</h2>
-          <ol className="mt-3 max-h-[28rem] overflow-y-auto rounded-xl border border-rule bg-surface p-2 text-[0.93rem]">
+          <ol ref={log} className="mt-3 max-h-[28rem] overflow-y-auto rounded-xl border border-rule bg-surface p-2 text-[0.93rem]">
             {scan.log.length === 0 && <li className="px-3 py-2 text-ink-soft">Starting…</li>}
             {scan.log.map((line, i) => (
               <li key={i} className="grid grid-cols-[8.5rem_1fr] gap-3 rounded-md px-3 py-1.5 odd:bg-paper/70 max-sm:grid-cols-1 max-sm:gap-0">
@@ -142,10 +174,9 @@ export default function ScanProgress() {
                 <span className="text-ink">{line.text}</span>
               </li>
             ))}
-            <li ref={logEnd} aria-hidden="true" />
           </ol>
           <p className="mt-3 text-sm text-ink-soft">
-            {scan.pagesVisited.length} of up to 25 pages visited
+            {scan.pagesVisited.length} of up to 10 pages visited
           </p>
         </section>
       </div>
