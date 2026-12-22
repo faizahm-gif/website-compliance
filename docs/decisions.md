@@ -1,0 +1,57 @@
+# Design decisions (v1)
+
+Settled in a design review on 2026-12-22. `info.md` describes the idea. This file records what v1 actually builds. Change a decision here before changing the code that depends on it.
+
+## Purpose and scope
+
+| # | Decision |
+|---|---|
+| D1 | A personal project. Build for a strong demo and an honest evaluation. Auth, saved scans, scheduled re-scans and export wait until there is a real user. |
+| D2 | v1 checks one law: the DPDP Act 2023 together with the DPDP Rules 2025. GDPR, ePrivacy, WCAG and e-commerce come in later versions and stay "coming soon" in the UI. |
+| D3 | The tracker check is off in v1, because DPDP has no cookie rule and the only available citation (s. 6) is weak. The crawler still records cookies and requests. |
+| D4 | English-only LLM judgment. A non-English policy gets "not assessed (language)" for the LLM checks, and the rule checks still run. |
+
+## v1 checks
+
+Section numbers are provisional. Confirm each one against the official gazette text when the law is ingested.
+
+| # | Check | Method | Clause |
+|---|---|---|---|
+| C1 | A privacy notice can be reached from the home page | rule | s. 5 |
+| C2 | The notice lists the personal data collected and the purpose | LLM | s. 5(1)(i), plus the Rules notice requirement |
+| C3 | The notice explains how to withdraw consent and exercise rights | LLM | s. 5(1)(ii), s. 6(4), ss. 11–13 |
+| C4 | The notice explains how to complain to the Data Protection Board | LLM | s. 5(1)(iii) |
+| C5 | Contact details are published for a DPO or a person who can answer questions | rule, then LLM | s. 8(9) |
+| C6 | Forms collecting personal data have no pre-ticked or bundled consent | rule | s. 6(1) |
+
+Children's data (s. 9) and retention (s. 8(7)) are out of scope because they can't be verified from outside the site.
+
+## Accuracy
+
+| # | Decision |
+|---|---|
+| D5 | Each check has a curated, fixed list of clause IDs and a fixed severity. Runtime retrieval never chooses a citation. |
+| D6 | RAG works on the policy text. The crawled policy is chunked and embedded, and the top chunks for each check go to the judge together with the exact clause text. Law chunks are stored with version metadata but looked up by ID in v1. |
+| D7 | Each LLM verdict has the shape `{verdict: present \| absent \| partial \| unclear, quote, reason}`. If `quote` doesn't appear word for word in the crawled text, the verdict becomes `unclear`. |
+| D8 | `unclear`, language, robots and unreachable outcomes go to `notAssessed` ("needs human review"), never to `findings`. |
+| D9 | Evaluation uses 3–4 fixture sites for pytest and about 20 hand-labelled real Indian sites with saved snapshots. Target precision on reported findings is at least 0.9. Recall may be lower. |
+
+## System
+
+| # | Decision |
+|---|---|
+| D10 | Pydantic models in `backend/anupalan/contract.py` are the API contract. `frontend/src/lib/types.ts` is generated from them (`npm run gen:types`) and never edited by hand. |
+| D11 | Orchestration is a plain asyncio pipeline (crawl → classify → checkers in parallel → report) with a pure-function router. LangGraph only when a real loop exists. |
+| D12 | `POST /scans` returns an ID straight away. The scan runs as a background asyncio task that writes status to Postgres, and the UI follows progress over SSE. No Celery or Redis. A scan interrupted by a restart is marked `failed`. |
+| D13 | The LLM runs locally through Ollama (`qwen3:4b` for development, `qwen3:8b` as the candidate) behind a `judge()` interface, with Ollama's JSON-schema output. Hosted LLM APIs come in later versions as another backend of the same interface. Embeddings use local `multilingual-e5-small`. |
+| D14 | The crawler uses Playwright with JavaScript rendering, at most 10 pages per scan, and finds pages through footer links. It obeys robots.txt, waits at least 1 second between requests, and identifies itself as `AnupalanBot/0.1`. |
+| D15 | Repo layout: `backend/` (uv, Python 3.12), `frontend/`, and a `docker-compose.yml` at the root with Postgres+pgvector, Ollama, the API and the frontend. |
+
+## Build order
+
+1. Contract: Pydantic models, TypeScript generation, and the frontend on generated types.
+2. Ingest the DPDP Act and Rules (gazette PDFs, chunked by section, versioned), and verify C1–C6 citations.
+3. Fixture sites, the crawler, and rule checks C1, C5 and C6 under pytest.
+4. Policy chunking and retrieval, `judge()` on Ollama, the quote check, and C2–C4.
+5. API, background jobs and SSE, then connect the frontend.
+6. Evaluate on the real sites and choose the model.
