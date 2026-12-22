@@ -21,7 +21,7 @@ function StatusDot({ status }: { status: AgentRun["status"] }) {
   const base = "grid size-6 shrink-0 place-items-center rounded-full";
   switch (status) {
     case "done":
-      return <span className={clsx(base, "bg-indigo text-white")}><Check className="size-3.5" strokeWidth={3} aria-hidden="true" /></span>;
+      return <span className={clsx(base, "bg-indigo text-surface")}><Check className="size-3.5" strokeWidth={3} aria-hidden="true" /></span>;
     case "running":
       return (
         <span className={clsx(base, "border-2 border-indigo")}>
@@ -31,7 +31,7 @@ function StatusDot({ status }: { status: AgentRun["status"] }) {
     case "skipped":
       return <span className={clsx(base, "bg-rule text-ink-soft")}><Minus className="size-3.5" aria-hidden="true" /></span>;
     case "failed":
-      return <span className={clsx(base, "bg-high text-white")}><X className="size-3.5" aria-hidden="true" /></span>;
+      return <span className={clsx(base, "bg-high text-surface")}><X className="size-3.5" aria-hidden="true" /></span>;
     default:
       return <span className={clsx(base, "border-2 border-rule")} />;
   }
@@ -132,7 +132,7 @@ function Progress({ scan, connectionLost }: { scan: Scan; connectionLost: boolea
               <div className="rounded-xl border-2 border-high/40 bg-surface px-6 py-5">
                 <p className="text-[1.15rem] font-semibold">This scan stopped before it finished, so there is no report.</p>
                 <p className="mt-1.5 text-ink-soft">{scan.log.at(-1)?.text}. This says nothing about the website.</p>
-                <Link to="/" className="mt-4 inline-block rounded-lg bg-ink px-5 py-3 font-semibold text-white transition-colors hover:bg-indigo-deep">
+                <Link to="/" className="mt-4 inline-block rounded-lg bg-ink px-5 py-3 font-semibold text-surface transition-colors hover:bg-indigo-deep">
                   Start a new scan
                 </Link>
               </div>
@@ -151,7 +151,7 @@ function Progress({ scan, connectionLost }: { scan: Scan; connectionLost: boolea
                 )}
                 <Link
                   to={`/scans/${scan.id}/report`}
-                  className="mt-4 inline-block rounded-lg bg-ink px-5 py-3 font-semibold text-white transition-colors hover:bg-indigo-deep"
+                  className="mt-4 inline-block rounded-lg bg-ink px-5 py-3 font-semibold text-surface transition-colors hover:bg-indigo-deep"
                 >
                   Read the report
                 </Link>

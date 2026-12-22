@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { NavLink, Outlet, Link, useLocation } from "react-router-dom";
 import clsx from "clsx";
 import ErrorBoundary from "./ErrorBoundary";
+import ThemeToggle from "./ThemeToggle";
 
 const NAV = [
   { to: "/", label: "New scan", end: true },
@@ -12,9 +13,9 @@ const NAV = [
 function Logo({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 32 32" aria-hidden="true" className={className}>
-      <rect width="32" height="32" rx="7" fill="var(--color-indigo)" />
+      <rect width="32" height="32" rx="7" fill="var(--color-brand)" />
       <path d="M9 7h9l5 5v13H9z" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinejoin="round" />
-      <path d="M12.5 19l2.5 2.5 5-5.5" fill="none" stroke="var(--color-mark)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M12.5 19l2.5 2.5 5-5.5" fill="none" stroke="var(--color-brand-mark)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
@@ -66,11 +67,13 @@ export default function Layout() {
       </main>
 
       <footer className="border-t border-rule">
-        <p className="mx-auto max-w-6xl px-5 py-6 text-sm leading-relaxed text-ink-soft sm:px-8">
+        <p className="mx-auto max-w-6xl py-6 pr-20 pl-5 text-sm leading-relaxed text-ink-soft sm:pl-8">
           Anupalan reports potential issues from what a website shows to visitors. It is not legal advice and does not
           replace a qualified compliance professional.
         </p>
       </footer>
+
+      <ThemeToggle />
     </div>
   );
 }

@@ -53,7 +53,7 @@ export default function EvidenceBlock({ evidence, draw = false }: { evidence: Ev
             {evidence.count === 1 ? "1 element" : `${evidence.count} elements`} matching{" "}
             <code className="rounded bg-paper px-1 py-0.5 text-[0.85em]">{evidence.selector}</code>, for example:
           </p>
-          <pre className="overflow-x-auto rounded-md bg-ink px-4 py-3 text-[0.82rem] leading-relaxed text-white/90">
+          <pre className="overflow-x-auto rounded-md bg-code px-4 py-3 text-[0.82rem] leading-relaxed text-white/90">
             <code>{evidence.snippet}</code>
           </pre>
         </div>

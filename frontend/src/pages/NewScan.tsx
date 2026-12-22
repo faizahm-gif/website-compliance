@@ -93,7 +93,7 @@ export default function NewScan() {
 
           <div className="mt-5 max-w-5xl">
             <ul aria-labelledby="laws-label" className="flex flex-wrap gap-2.5 text-[clamp(1.02rem,1.6vw,1.3rem)] font-semibold tracking-[-0.01em]">
-              <li className="flex items-center gap-2.5 rounded-full border-2 border-indigo bg-indigo py-2.5 pr-5 pl-3.5 text-white">
+              <li className="flex items-center gap-2.5 rounded-full border-2 border-indigo bg-indigo py-2.5 pr-5 pl-3.5 text-surface">
                 <span aria-hidden="true" className="grid size-5 place-items-center rounded-full bg-mark text-indigo-deep">
                   <Check className="size-3" strokeWidth={3.5} />
                 </span>
@@ -116,7 +116,7 @@ export default function NewScan() {
             <button
               type="submit"
               disabled={starting}
-              className="rounded-lg bg-ink px-6 py-3.5 text-[1.05rem] font-semibold text-white transition-colors hover:bg-indigo-deep disabled:opacity-60"
+              className="rounded-lg bg-ink px-6 py-3.5 text-[1.05rem] font-semibold text-surface transition-colors hover:bg-indigo-deep disabled:opacity-60"
             >
               {starting ? "Starting…" : "Start scan"}
             </button>

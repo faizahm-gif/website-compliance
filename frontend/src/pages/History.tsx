@@ -49,7 +49,7 @@ export default function History() {
           <h1 className="text-[2.2rem] font-bold tracking-[-0.03em]">Scans</h1>
           <p className="mt-1 text-ink-soft">Started in this browser.</p>
         </div>
-        <Link to="/" className="rounded-lg bg-ink px-5 py-2.5 font-semibold text-white hover:bg-indigo-deep">New scan</Link>
+        <Link to="/" className="rounded-lg bg-ink px-5 py-2.5 font-semibold text-surface hover:bg-indigo-deep">New scan</Link>
       </div>
 
       {error && <p role="alert" className="mt-8 font-medium text-high">Your scans could not be loaded. {error}</p>}

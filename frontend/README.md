@@ -21,6 +21,10 @@ npm run check:types  # fail if src/lib/types.ts is out of date
 | `/scans` | Scans started in this browser |
 | `/laws`, `/laws/:lawId` | Stored law texts with version dates |
 
+## Themes
+
+The button in the bottom right corner switches between light and dark. The site follows the device setting until someone uses it, then remembers the choice in the browser. Both palettes are in `src/index.css`. Printed reports always use the light one.
+
 ## Data
 
 `src/lib/api.ts` calls the backend through `/api`, which `vite.config.ts` proxies to port 8000. Progress arrives as Server-Sent Events carrying the whole scan. The browser stores only the IDs of scans started in it. The sample report is the one scan that doesn't come from the backend (`src/lib/sample.ts`).

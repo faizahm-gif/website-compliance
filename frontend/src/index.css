@@ -17,6 +17,32 @@
   --color-medium: #9a5a06;
   --color-low: #48697a;
   --color-pass: #2a7655;
+  --color-code: #17202b;
+  /* The logo keeps these in both themes. */
+  --color-brand: #2e3192;
+  --color-brand-mark: #ffe066;
+}
+
+/* Dark theme. Only on screen, so reports always print dark on white.
+   Ink and indigo turn light here, so text on a filled ink, indigo or severity colour uses `surface`, not white. */
+@media screen {
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --color-paper: #10151c;
+    --color-surface: #181f29;
+    --color-ink: #e6eaf0;
+    --color-ink-soft: #a3aebc;
+    --color-rule: #2e3846;
+    --color-indigo: #a3a7f5;
+    --color-indigo-deep: #c3c6fb;
+    --color-indigo-wash: #262a4d;
+    --color-mark: #5c4a0c;
+    --color-high: #ff8a7d;
+    --color-medium: #e5a54b;
+    --color-low: #8fb3c6;
+    --color-pass: #6cc59b;
+    --color-code: #0b0f15;
+  }
 }
 
 @layer base {
