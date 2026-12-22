@@ -1,4 +1,4 @@
-import type { Finding, LawId, PassedCheck } from "./types";
+import type { Finding, LawId, NotAssessedCheck, PassedCheck } from "./types";
 
 /* A fictional shop on a reserved domain, used for the demo report. */
 export const SAMPLE_URL = "https://haathi-crafts.example";
@@ -217,6 +217,16 @@ export const SAMPLE_PASSED: PassedCheck[] = [
   { id: "p-legal", area: "ecommerce", title: "Legal name and registered address are shown", clauseIds: ["ecom-4-1"] },
   { id: "p-refund", area: "ecommerce", title: "Return and refund policy is published", clauseIds: ["ecom-refund"] },
   { id: "p-lang", area: "accessibility", title: "Every page declares its language", clauseIds: [] },
+];
+
+export const SAMPLE_NOT_ASSESSED: NotAssessedCheck[] = [
+  {
+    id: "n-board",
+    area: "privacy",
+    title: "The notice explains how to complain to the Data Protection Board",
+    clauseIds: ["dpdp-5-1"],
+    reason: "unclear",
+  },
 ];
 
 export const DEFAULT_LAWS: LawId[] = ["dpdp-act-2023", "dpdp-rules-2025", "eprivacy", "wcag-22", "ecom-rules-2020"];

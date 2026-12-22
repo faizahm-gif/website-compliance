@@ -4,8 +4,8 @@
  * signatures when swapping in real fetch calls to /api.
  */
 import { getClause, getLaw } from "./laws";
-import { SAMPLE_FINDINGS, SAMPLE_PAGES, SAMPLE_PASSED, SAMPLE_URL, DEFAULT_LAWS } from "./sample";
-import type { AgentId, AgentRun, Area, LawId, LogLine, Scan } from "./types";
+import { SAMPLE_FINDINGS, SAMPLE_NOT_ASSESSED, SAMPLE_PAGES, SAMPLE_PASSED, SAMPLE_URL, DEFAULT_LAWS } from "./sample";
+import type { AgentId, AgentRun, Area, Finding, LawId, LogLine, NotAssessedCheck, Scan } from "./types";
 
 const STORAGE_KEY = "anupalan.scans.v1";
 const CHECKER_AREA: Partial<Record<AgentId, Area>> = {
@@ -22,7 +22,9 @@ const scans = new Map<string, Scan>(load().map((s) => [s.id, s]));
 function load(): Scan[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as Scan[]) : [];
+    const saved: Scan[] = raw ? JSON.parse(raw) : [];
+    // Scans saved before the contract had this list don't include it.
+    return saved.map((s) => ({ ...s, notAssessed: s.notAssessed ?? [] }));
   } catch {
     return [];
   }
@@ -73,14 +75,12 @@ export function coveredAreas(lawIds: LawId[]): Set<Area> {
   return new Set(lawIds.flatMap((id) => getLaw(id).areas));
 }
 
-/** Citation required: a finding is kept only if one of its clauses is in a selected law. */
-function citedFindings(lawIds: LawId[]) {
-  const selected = new Set(lawIds);
-  const isSelected = (clauseId: string) => selected.has(clauseLaw(clauseId));
-  return SAMPLE_FINDINGS.filter((f) => f.clauseIds.some(isSelected)).map((f) => ({
-    ...f,
-    clauseIds: f.clauseIds.filter(isSelected),
-  }));
+/** Citation required: a result is kept only if one of its clauses is in a selected law. */
+function citedIn<T extends Finding | NotAssessedCheck>(lawIds: LawId[], results: T[]): T[] {
+  return results.flatMap((result) => {
+    const [first, ...rest] = result.clauseIds.filter((id) => lawIds.includes(clauseLaw(id)));
+    return first ? [{ ...result, clauseIds: [first, ...rest] }] : [];
+  });
 }
 
 function clauseLaw(clauseId: string): LawId {
@@ -110,6 +110,7 @@ export function startScan(url: string, lawIds: LawId[]): string {
     pagesVisited: [],
     findings: [],
     passed: [],
+    notAssessed: [],
   });
   simulate(id, lawIds);
   return id;
@@ -147,7 +148,7 @@ function simulate(id: string, lawIds: LawId[]) {
     running.forEach((a) => setAgent(id, a, "running"));
   });
 
-  const findings = citedFindings(lawIds);
+  const findings = citedIn(lawIds, SAMPLE_FINDINGS);
   const count = (area: Area) => findings.filter((f) => f.area === area).length;
   const script: [AgentId, string[]][] = [
     ["cookies", ["Compared requests before and after the banner", "Matched 3 hosts to a tracker list"]],
@@ -174,6 +175,7 @@ function simulate(id: string, lawIds: LawId[]) {
       finishedAt: Date.now(),
       findings,
       passed: SAMPLE_PASSED.filter((p) => areas.has(p.area)),
+      notAssessed: citedIn(lawIds, SAMPLE_NOT_ASSESSED),
     }));
   });
 
@@ -220,6 +222,7 @@ function sampleScan(): Scan {
     pagesVisited: SAMPLE_PAGES,
     findings: SAMPLE_FINDINGS,
     passed: SAMPLE_PASSED,
+    notAssessed: SAMPLE_NOT_ASSESSED,
     isSample: true,
   };
   return sample;

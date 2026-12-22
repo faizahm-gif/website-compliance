@@ -116,6 +116,11 @@ export default function ScanProgress() {
                     ? "No potential issues found for the laws you chose."
                     : `${scan.findings.length} potential issue${scan.findings.length === 1 ? "" : "s"} found, each tied to a clause.`}
                 </p>
+                {scan.notAssessed.length > 0 && (
+                  <p className="mt-1.5 text-ink-soft">
+                    {scan.notAssessed.length} check{scan.notAssessed.length === 1 ? " needs" : "s need"} human review.
+                  </p>
+                )}
                 <Link
                   to={`/scans/${scan.id}/report`}
                   className="mt-4 inline-block rounded-lg bg-ink px-5 py-3 font-semibold text-white transition-colors hover:bg-indigo-deep"

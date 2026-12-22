@@ -1,16 +1,23 @@
 import { useMemo, useState } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
 import clsx from "clsx";
-import { Check, Download, Printer } from "lucide-react";
+import { Check, CircleHelp, Download, Printer } from "lucide-react";
 import { AREA_LABEL, AREA_ORDER, formatDate, getLaw } from "../lib/laws";
 import { hostOf, useScan } from "../lib/useScan";
-import type { Finding, Scan, Severity } from "../lib/types";
+import type { Finding, NotAssessedReason, Scan, Severity } from "../lib/types";
 import FindingEntry from "../components/FindingEntry";
 import { clauseCitation } from "../components/ClauseNote";
 import { SEVERITY_BG, SEVERITY_LABEL, SeverityIcon } from "../components/Severity";
 import NotFound from "./NotFound";
 
 const SEVERITIES: Severity[] = ["high", "medium", "low"];
+
+const NOT_ASSESSED_REASON: Record<NotAssessedReason, string> = {
+  unclear: "The evidence did not give a clear answer.",
+  language: "The policy is not in English, so its text was not assessed.",
+  robots: "The site's robots.txt does not allow the pages this check needs.",
+  unreachable: "The pages this check needs could not be read.",
+};
 
 function exportJson(scan: Scan) {
   const report = {
@@ -19,6 +26,7 @@ function exportJson(scan: Scan) {
     laws: scan.lawIds.map((id) => ({ id, name: getLaw(id).title, version: getLaw(id).versionDate })),
     findings: scan.findings.map((f) => ({ ...f, citations: f.clauseIds.map(clauseCitation) })),
     passed: scan.passed,
+    notAssessed: scan.notAssessed.map((c) => ({ ...c, citations: c.clauseIds.map(clauseCitation) })),
     disclaimer: "Potential issues from externally observable evidence. Not legal advice.",
   };
   const blob = new Blob([JSON.stringify(report, null, 2)], { type: "application/json" });
@@ -72,10 +80,12 @@ export default function Report() {
       return next;
     });
 
-  const summary =
+  const toReview = scan.notAssessed.length;
+  const issues =
     scan.findings.length === 0
       ? "No potential issues found."
       : `${scan.findings.length} potential issues: ${SEVERITIES.filter((s) => counts[s]).map((s) => `${counts[s]} ${s}`).join(", ")}.`;
+  const summary = toReview ? `${issues} ${toReview} check${toReview === 1 ? " needs" : "s need"} human review.` : issues;
 
   return (
     <div className="mx-auto max-w-6xl px-5 py-12 sm:px-8">
@@ -178,6 +188,27 @@ export default function Report() {
           </section>
         );
       })}
+
+      {toReview > 0 && (
+        <section aria-labelledby="review-heading" className="mt-16">
+          <h2 id="review-heading" className="text-[1.2rem] font-bold">Needs human review</h2>
+          <p className="mt-1.5 max-w-[60ch] text-ink-soft">
+            The scan could not decide these checks. They are not counted as potential issues.
+          </p>
+          <ul className="mt-4 space-y-3">
+            {scan.notAssessed.map((c) => (
+              <li key={c.id} className="flex gap-3">
+                <CircleHelp className="mt-0.5 size-5 shrink-0 text-ink-soft" aria-hidden="true" />
+                <div>
+                  <p>{c.title}</p>
+                  <p className="text-sm text-ink-soft">{NOT_ASSESSED_REASON[c.reason]}</p>
+                  {c.clauseIds.length > 0 && <p className="text-sm text-ink-soft">{c.clauseIds.map(clauseCitation).join("; ")}</p>}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <div className="mt-16 grid gap-12 md:grid-cols-2">
         <section aria-labelledby="passed-heading">
