@@ -1,0 +1,33 @@
+# Sites for the evaluation: address, then kind. Thirty were chosen for variety before any was scanned.
+https://zerodha.com            finance
+https://www.zoho.com/in/       software
+https://www.boat-lifestyle.com shop
+https://www.fabindia.com       shop
+https://www.chumbak.com        shop
+https://bluetokaicoffee.com    shop
+https://www.haldirams.com      shop
+https://champaca.in            small shop
+https://www.mtrfoods.com       food brand
+https://www.narayanahealth.org    health
+https://www.clovedental.in        health
+https://www.ashoka.edu.in         education
+https://www.vedantu.com           education
+https://www.dpsrkp.net            education
+https://www.mygov.in              government
+https://www.pratham.org           charity
+https://goonj.org                 charity
+https://www.akshayapatra.org      charity
+https://www.nobroker.in           property
+https://www.cult.fit              fitness
+
+# Left out on 23 December 2026, because the crawler couldn't read their home page:
+# https://www.policybazaar.com  no answer
+# https://www.freshworks.com  no answer
+# https://www.apollohospitals.com  refused (403)
+# https://www.practo.com  empty page
+# https://www.iitb.ac.in  no answer
+# https://www.doonschool.com  bot check (403)
+# https://www.incredibleindia.gov.in  no answer
+# https://www.thehindu.com  no answer
+# https://thewire.in  no answer
+# https://www.redbus.in  no answer

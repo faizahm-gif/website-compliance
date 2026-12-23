@@ -17,3 +17,7 @@ Spec: `../spec.md`
 **To measure, from tickets 07 and 08:** passes whose quote is real but doesn't support them (python.org's C2 quoted "No personal information is collected"), how often clear notices go to review, and the time for a long policy.
 
 **Adverts as notices:** on python.org the crawler followed two adverts, probably because their text mentions privacy, and robots.txt refused both. An unopened "notice" keeps checks from reporting anything, so count how often this happens.
+
+**Progress, 23 December 2026:** 20 of 30 candidate sites are saved, and the labelling page is ready. Waiting for a person's labels. The scoring command isn't written yet.
+
+**Notices not recognised:** two of the saved sites have a real notice whose title and headings don't mention privacy, so the scanner doesn't count it as one. Score first, then fix, so that the first figures are honest.

@@ -7,3 +7,8 @@ dist/
 .env*
 *.log
 .DS_Store
+
+# The evaluation keeps other sites' text and judgements about them, so only its site list is shared.
+/evaluation/snapshots/
+/evaluation/label.html
+/evaluation/labels*.json

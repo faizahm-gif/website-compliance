@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Label the evaluation sites</title>
+<style>
+  :root { color-scheme: light dark; --line: light-dark(#d5d5d0, #444); --soft: light-dark(#f4f4f0, #242424); --accent: light-dark(#1d5fa8, #8ab8ec); }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; display: grid; grid-template: auto 1fr / minmax(0, 1fr) 420px; font: 15px/1.5 system-ui, sans-serif; }
+  header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+  header #saved { margin-left: auto; }
+  main, aside { overflow: auto; padding: 16px; }
+  aside { border-left: 1px solid var(--line); background: var(--soft); }
+  h1 { font-size: 19px; margin: 0 0 4px; } h2 { font-size: 15px; margin: 16px 0 4px; }
+  p { margin: 4px 0 10px; }
+  a { color: var(--accent); }
+  details { border: 1px solid var(--line); border-radius: 6px; margin: 8px 0; padding: 8px 12px; }
+  summary { cursor: pointer; overflow-wrap: anywhere; }
+  .text { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 75ch; }
+  .note { font-size: 13px; opacity: .8; }
+  fieldset { border: 0; border-top: 1px solid var(--line); margin: 0; padding: 12px 0; }
+  legend { float: left; width: 100%; font-weight: 600; margin-bottom: 6px; }
+  legend + * { clear: both; }
+  .answers { display: flex; gap: 16px; }
+  textarea { width: 100%; font: inherit; margin-top: 6px; }
+  button, select { font: inherit; padding: 4px 10px; }
+  @media (max-width: 900px) { body { display: block; height: auto; } aside { border: 0; } }
+</style>
+<header>
+  <button id="back">Previous</button>
+  <select id="site" aria-label="Site"></select>
+  <button id="next">Next</button>
+  <span id="saved" role="status"></span>
+  <button id="download">Download labels.json</button>
+  <label class="note">Continue from a file <input type="file" id="load" accept=".json"></label>
+</header>
+<main></main>
+<aside></aside>
+<script>
+const { questions, sites } = /*DATA*/null;
+const KEY = "anupalan-labels";
+const ANSWERS = [["yes", "Yes"], ["no", "No"], ["unsure", "Can't tell"]];
+let labels = {};
+try { labels = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
+let current = 0;
+
+const make = (tag, props = {}, ...children) => {
+  const el = Object.assign(document.createElement(tag), props);
+  el.append(...children);
+  return el;
+};
+const $ = (id) => document.getElementById(id);
+const answered = (site) => questions.filter((q) => labels[site.url]?.[q.id]?.answer).length;
+
+function status() {
+  sites.forEach((site, i) => {
+    const text = `${i + 1}. ${new URL(site.url).host.replace("www.", "")} (${answered(site)}/${questions.length})`;
+    if ($("site").options[i]) $("site").options[i].text = text; else $("site").add(new Option(text, i));
+  });
+  $("site").value = current;
+  $("saved").textContent = `${sites.filter((s) => answered(s) === questions.length).length} of ${sites.length} sites done`;
+}
+
+function store(site, id, change) {
+  labels[site.url] ??= {};
+  labels[site.url][id] = { ...labels[site.url][id], ...change };
+  try { localStorage.setItem(KEY, JSON.stringify(labels)); status(); }
+  catch { $("saved").textContent = "This browser can't keep your answers. Download them before closing."; }
+}
+
+function pageBox(page) {
+  const box = make("details", { open: page.purpose === "notice" && page.state === "opened" });
+  box.append(make("summary", {}, make("strong", {}, page.label), ` · found as: ${page.purpose} · ${page.state}`));
+  box.append(make("p", {}, make("a", { href: page.url, target: "_blank", rel: "noreferrer" }, "Open the live page"), " (it may have changed since)"));
+  if (page.collapsed) box.append(make("p", { className: "note" }, "A collapsed section on this page mentions personal data and isn't in the text below. Check the live page."));
+  if (page.embeddedForm) box.append(make("p", { className: "note" }, "This page has a form from another service, which couldn't be saved. Check the live page."));
+  if (page.privacyLinks.length && page.purpose === "home") {
+    box.append(make("h2", {}, "Links that mention privacy"), make("ul", {}, ...page.privacyLinks.map((l) => make("li", {}, l))));
+  }
+  page.forms.forEach((form, i) => {
+    box.append(make("h2", {}, `Form ${i + 1}`), make("p", { className: "note" }, "Fields: " + (form.fields.join(", ") || "none visible")));
+    box.append(make("ul", {}, ...form.choices.map((c) =>
+      make("li", {}, `${c.ticked ? "☑ ticked in advance" : "☐ not ticked"}${c.shown ? "" : ", hidden"} (${c.kind}): ${c.group} ${c.text}`))));
+    if (form.text) box.append(make("details", {}, make("summary", {}, "Text around this form"), make("div", { className: "text" }, form.text)));
+  });
+  box.append(make("h2", {}, "Text"), make("div", { className: "text" }, page.text || "No text was saved."));
+  return box;
+}
+
+function show(index) {
+  current = Math.max(0, Math.min(sites.length - 1, index));
+  const site = sites[current];
+  const main = document.querySelector("main"), aside = document.querySelector("aside");
+  main.replaceChildren(
+    make("h1", {}, site.url),
+    make("p", { className: "note" }, `${site.kind} · saved ${new Date(site.savedAt).toLocaleString()}. Judge what is saved here, and use the live page only where it says so.`),
+    ...site.pages.map(pageBox));
+  if (site.unvisited.length) main.append(make("h2", {}, "Policy links that weren't opened"), make("ul", {}, ...site.unvisited.map((u) => make("li", {}, u))));
+  aside.replaceChildren(make("p", {}, "Yes means the site does it. If it has no privacy notice, answer No to the questions about the notice. Choose “Can't tell” when a careful reader couldn't say either."));
+  for (const q of questions) {
+    const label = labels[site.url]?.[q.id] || {};
+    const set = make("fieldset", {}, make("legend", {}, q.text));
+    set.append(make("div", { className: "answers" }, ...ANSWERS.map(([value, text]) =>
+      make("label", {}, make("input", { type: "radio", name: q.id, checked: label.answer === value, onchange: () => store(site, q.id, { answer: value }) }), " " + text))));
+    if (q.quote) set.append(make("textarea", { rows: 2, value: label.quote || "", placeholder: "If yes, paste the sentence that shows it", ariaLabel: "Sentence that shows it: " + q.text, oninput: (e) => store(site, q.id, { quote: e.target.value }) }));
+    aside.append(set);
+  }
+  const notes = labels[site.url]?.notes?.quote || "";
+  aside.append(make("fieldset", {}, make("legend", {}, "Notes"), make("textarea", { rows: 3, value: notes, ariaLabel: "Notes", oninput: (e) => store(site, "notes", { quote: e.target.value }) })));
+  main.scrollTop = aside.scrollTop = 0;
+  status();
+}
+
+$("site").onchange = (e) => show(+e.target.value);
+$("back").onclick = () => show(current - 1);
+$("next").onclick = () => show(current + 1);
+$("download").onclick = () => {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(labels, null, 2)], { type: "application/json" }));
+  make("a", { href: url, download: "labels.json" }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+$("load").onchange = async (e) => {
+  try {
+    const loaded = JSON.parse(await e.target.files[0].text());
+    if (!sites.some((s) => loaded[s.url])) throw new Error();
+    labels = { ...labels, ...loaded };
+    localStorage.setItem(KEY, JSON.stringify(labels));
+    show(current);
+  } catch { $("saved").textContent = "That file has no labels for these sites."; }
+};
+show(Math.max(0, sites.findIndex((s) => answered(s) < questions.length)));
+</script>
+</html>
