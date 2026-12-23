@@ -16,7 +16,7 @@ import { SEVERITIES, SEVERITY_BG, SEVERITY_LABEL, SeverityIcon } from "../compon
 import NotFound from "./NotFound";
 
 const NOT_ASSESSED_REASON: Record<NotAssessedReason, string> = {
-  unclear: "The evidence did not give a clear answer.",
+  unclear: "The scan did not get a clear answer.",
   language: "Not all of the policy is in English, so its text could not be fully assessed.",
   robots: "The site's robots.txt does not allow the pages this check needs.",
   unreachable: "The pages this check needs could not be read.",
