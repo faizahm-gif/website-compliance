@@ -15,3 +15,5 @@ Spec: `../spec.md`
 - [ ] Precision on reported findings is at least 0.9, or the shortfall is documented
 
 **To measure, from tickets 07 and 08:** passes whose quote is real but doesn't support them (python.org's C2 quoted "No personal information is collected"), how often clear notices go to review, and the time for a long policy.
+
+**Adverts as notices:** on python.org the crawler followed two adverts, probably because their text mentions privacy, and robots.txt refused both. An unopened "notice" keeps checks from reporting anything, so count how often this happens.

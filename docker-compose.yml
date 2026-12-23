@@ -1,3 +1,5 @@
+# Start everything with `docker compose up -d --wait`, then open http://localhost:8080.
+# For development, start only the database with `docker compose up -d --wait db`.
 services:
   db:
     image: pgvector/pgvector:pg17
@@ -6,7 +8,7 @@ services:
       POSTGRES_PASSWORD: anupalan # local development only
       POSTGRES_DB: anupalan
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${ANUPALAN_DB_PORT:-5432}:5432"
     volumes:
       - db:/var/lib/postgresql/data
     healthcheck:
@@ -14,5 +16,67 @@ services:
       interval: 2s
       retries: 30
 
+  ollama:
+    image: &ollama ollama/ollama:0.40.25
+    volumes:
+      - ollama:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 2s
+      retries: 30
+
+  # Runs once and stops. The model stays in the "ollama" volume.
+  language-model:
+    image: *ollama
+    environment:
+      OLLAMA_HOST: ollama:11434
+      MODEL: &model ${ANUPALAN_JUDGE_MODEL:-qwen3:4b}
+    entrypoint: ["sh", "-c", 'ollama show "$$MODEL" > /dev/null 2>&1 || ollama pull "$$MODEL"']
+    depends_on:
+      ollama: { condition: service_healthy }
+
+  # Runs once and stops. Loads the laws, and downloads the search model into the "models" volume.
+  setup:
+    build: ./backend
+    image: &backend anupalan-backend
+    command: ["sh", "-c", "python -m anupalan.laws && python -m anupalan.embeddings"]
+    environment: &database
+      ANUPALAN_DATABASE_URL: postgresql://anupalan:anupalan@db:5432/anupalan
+    volumes: &models
+      - models:/models
+    depends_on:
+      db: { condition: service_healthy }
+
+  api:
+    image: *backend
+    pull_policy: never # Built by "setup".
+    init: true # Ends the browser's leftover processes.
+    shm_size: 1gb # Chromium crashes on large pages with Docker's 64 MB.
+    environment:
+      <<: *database
+      ANUPALAN_OLLAMA_URL: http://ollama:11434
+      ANUPALAN_JUDGE_MODEL: *model
+    volumes: *models
+    depends_on:
+      setup: { condition: service_completed_successfully }
+      language-model: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8000/api/laws', timeout=3)"]
+      interval: 3s
+      retries: 20
+
+  web:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:${ANUPALAN_PORT:-8080}:80"
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1/api/laws"]
+      interval: 3s
+      retries: 20
+
 volumes:
   db:
+  ollama:
+  models:

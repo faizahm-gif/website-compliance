@@ -1,9 +1,9 @@
 # Anupalan backend
 
-FastAPI, with the law texts in Postgres. From the repo root, start the database:
+FastAPI, with the law texts in Postgres. To run the whole system in Docker instead, see the README in the repo root. For development, start only the database, from the repo root:
 
 ```bash
-docker compose up -d --wait
+docker compose up -d --wait db
 ```
 
 Then, in `backend/`:
