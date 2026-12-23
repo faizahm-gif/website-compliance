@@ -9,7 +9,7 @@ Spec: `../spec.md`
 **Status:** done
 
 - [x] A non-English policy makes language-model checks not assessed (`language`), while rule checks still run
-- [x] If the model is unavailable or returns invalid output, its checks are not assessed (`unclear`) and the privacy agent is marked failed with a note
+- [x] If the model is unavailable or returns invalid output, its checks are not assessed (`model`, see D22) and the privacy agent is marked failed with a note
 - [x] Rule results are still reported and the scan completes
 
-**Tried in the app (23 December 2026):** python.org, with nothing answering at the Ollama address. The scan completed in 59 seconds. C1 and C6 passed by rule, C2 to C5 went to review, and the report said that the language model had stopped working.
+**Tried in the app (23 December 2026):** python.org, with nothing answering at the Ollama address. The scan completed in 59 seconds. C1 and C6 passed by rule, C2 to C5 went to review, and the report said that the language model had failed.

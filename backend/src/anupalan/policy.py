@@ -12,7 +12,7 @@ from anupalan.crawler import Visit
 from anupalan.embeddings import embed_passages, embed_query
 from anupalan.judge import Judge, Judgement, ModelTimedOut, ModelUnavailable, Verdict
 from anupalan.quotes import PLAIN, is_denied, one_line, text_evidence
-from anupalan.wording import english_share, found
+from anupalan.wording import english_share, found, has_other_language
 
 logger = logging.getLogger(__name__)
 
@@ -72,7 +72,9 @@ class Policy:
         self._scan_id = scan_id
         self._notices = [notice for notice in notices if english_share(notice.text) >= 0.5]
         self.is_found = bool(notices)
-        self.is_all_english = all(english_share(notice.text) >= 0.8 for notice in notices)
+        self.has_other_language = any(english_share(n.text) < 0.5 or has_other_language(n.text) for n in notices)
+        # Between the two lie texts with many names and addresses, which are hard to tell from another language.
+        self.is_all_english = not self.has_other_language and all(english_share(n.text) >= 0.8 for n in notices)
         self._judge = judge
         self._clauses = clauses
         self._pool = pool
@@ -116,7 +118,7 @@ class Policy:
         return Answer(Verdict.absent if is_absent else Verdict.unclear)
 
     async def _ask_judge(self, question: str, clauses: list[Clause], passages: list[str]) -> Judgement:
-        """Gives up on a judge that hangs, or every question would wait minutes. Other failures are quick."""
+        """Gives up on a judge that hangs, or every question would wait minutes."""
         if self._timeouts >= MAX_TIMEOUTS:
             raise ModelUnavailable(f"It timed out {self._timeouts} times earlier in this scan")
         try:

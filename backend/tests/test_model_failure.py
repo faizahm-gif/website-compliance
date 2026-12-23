@@ -1,4 +1,4 @@
-"""The real connection to Ollama, against a server that misbehaves: the rule results have to survive."""
+"""The real connection to Ollama, against a stand-in server. When it misbehaves, the rule results have to survive."""
 
 import json
 from dataclasses import replace
@@ -28,7 +28,7 @@ def assert_only_rules_decided(scan):
     assert scan["status"] == "complete"
     assert [check["id"] for check in scan["passed"]] == ["c1"]
     assert {finding["id"]: finding["method"] for finding in scan["findings"]} == {"c4": "rule", "c6": "rule"}
-    assert {check["id"]: check["reason"] for check in scan["notAssessed"]} == dict.fromkeys(["c2", "c3", "c5"], "unclear")
+    assert {check["id"]: check["reason"] for check in scan["notAssessed"]} == dict.fromkeys(["c2", "c3", "c5"], "model")
     [agent] = [agent for agent in scan["agents"] if agent["agent"] == "privacy"]
     assert agent["status"] == "failed" and "language model" in agent["note"]
 
@@ -80,3 +80,13 @@ def test_a_working_model_decides_through_the_real_connection(database_url):
     with serve_pages({"/api/chat": reply(json.dumps(good))}) as ollama:
         scan = scan_with(database_url, ollama)
     assert {"c2", "c3", "c5"} <= {check["id"] for check in scan["passed"]}
+
+
+def test_a_missing_search_model_is_a_model_failure(client, monkeypatch):
+    def missing(_):
+        raise OSError("not downloaded")
+
+    monkeypatch.setattr("anupalan.policy.embed_passages", missing)
+    long = NOTICE + "".join(f"<p>Rug number {i} is made by hand for you. {'It is the best of our rugs. ' * 30}</p>" for i in range(8))
+    with serve_pages({"/": HOME, "/p": long}) as site:
+        assert_only_rules_decided(finish(client, start(client, site)))

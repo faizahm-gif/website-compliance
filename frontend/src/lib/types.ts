@@ -7,7 +7,7 @@ export type CheckMethod = "rule" | "llm";
 export type LawId = "dpdp-act-2023" | "dpdp-rules-2025" | "gdpr" | "eprivacy" | "wcag-22" | "ecom-rules-2020";
 export type Evidence = TextEvidence | AbsenceEvidence | RequestEvidence | ElementEvidence;
 export type Severity = "high" | "medium" | "low";
-export type NotAssessedReason = "unclear" | "language" | "robots" | "unreachable";
+export type NotAssessedReason = "unclear" | "language" | "robots" | "unreachable" | "model";
 export type ScanStatus = "running" | "complete" | "failed";
 
 export interface AbsenceEvidence {

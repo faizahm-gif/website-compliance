@@ -37,6 +37,8 @@ class ModelTimedOut(ModelUnavailable):
 
 
 class Judge(Protocol):
+    """Raises `ModelTimedOut` when it gives up waiting, and `ModelUnavailable` for any other failure."""
+
     async def judge(self, question: str, clauses: list[Clause], passages: list[str]) -> Judgement: ...
 
 

@@ -25,6 +25,31 @@ def english_share(text: str) -> float:
     return sum(map(len, english)) / (sum(map(len, lines)) or 1)
 
 
+# Common in Hindi written in Latin letters, and not English words.
+_ROMAN_HINDI = frozenset("hai hain aap aapka aapke aapki aapko hum hamara hamare hamari humein karte karna karein liye aur nahi".split())
+_MENU_OF_LANGUAGES = 25
+
+
+def has_other_language(text: str) -> bool:
+    """Whether a page has a sentence in an Indian language, or many words in another script. A menu of languages is neither."""
+    total = 0
+    for line in text.splitlines():
+        words = line.lower().split()
+        foreign = sum(any(c.isalpha() and ord(c) > 0x36F for c in word) for word in words)
+        if foreign >= _PROSE_WORDS and foreign >= 0.5 * len(words) and not _is_menu(words):
+            return True
+        if sum(word.strip(".,;:") in _ROMAN_HINDI for word in words) >= 2:
+            return True
+        total += foreign
+    return total > _MENU_OF_LANGUAGES
+
+
+def _is_menu(words: list[str]) -> bool:
+    """Whether a line names several languages, each in its own script."""
+    scripts = {unicodedata.name(c, "").split()[0] for word in words for c in word if c.isalpha() and ord(c) > 0x36F}
+    return len(scripts) >= 3
+
+
 def is_latin(text: str) -> bool:
     """Whether the English wording rules can be tried on a text. False when much of it is in another script."""
     letters = [c for c in text if c.isalpha()]

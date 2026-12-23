@@ -105,7 +105,7 @@ Checks that passed are listed too. Checks the system couldn't decide appear sepa
 - **No notice found (new):** C1 becomes a finding. C2–C4 are not assessed with reason `unreachable`, so that one missing page doesn't produce four findings.
 - **No personal-data form found (new):** C6 passes, and its title says that no such form was found on the pages visited.
 - **Site unreachable (new):** the scan completes with all six checks not assessed. `failed` is kept for faults in our own system.
-- **Model unavailable or returning invalid output (new):** checks that need it become `unclear`, the privacy agent is marked failed with a note, and rule results are still reported.
+- **Model unavailable or returning invalid output (new):** checks that need it are not assessed, with the reason `model` (D22), the privacy agent is marked failed with a note, and rule results are still reported.
 - For C5, the finding's method is whichever step decided it **(new)**.
 
 ### Modules

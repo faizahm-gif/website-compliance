@@ -294,8 +294,10 @@ class NoticeReading:
         gaps = [part for part, answer in answers if answer.verdict == Verdict.absent]
         undecided = [part for part, answer in answers if answer.verdict not in (Verdict.present, Verdict.absent)]
         said = [Evidence(answer.evidence) for _, answer in answers if answer.evidence]
+        if not gaps and not undecided:
+            return check.passed(evidence=said)
         if not gaps:
-            return check.not_assessed(NotAssessedReason.unclear) if undecided else check.passed(evidence=said)
+            return check.not_assessed(NotAssessedReason.language if policy.has_other_language else NotAssessedReason.unclear)
         if reason := _why_nothing_is_missing(crawl, policy):
             return check.not_assessed(reason)
         # What the notice does say comes first, as the place to add what is missing.
@@ -318,7 +320,9 @@ class NoticeReading:
 
 def _why_nothing_is_missing(crawl: Crawl, policy: Policy) -> NotAssessedReason | None:
     """Why the notice can't be said to lack something, if part of it wasn't read."""
-    return _why_notice_is_unread(crawl) if policy.is_all_english else NotAssessedReason.language
+    if policy.has_other_language:
+        return NotAssessedReason.language
+    return _why_notice_is_unread(crawl) if policy.is_all_english else NotAssessedReason.unclear
 
 
 @dataclass(frozen=True)

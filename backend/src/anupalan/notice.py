@@ -3,7 +3,7 @@
 import re
 from urllib.parse import unquote, urlsplit
 
-from anupalan.wording import found, is_latin, pattern
+from anupalan.wording import found, has_other_language, is_latin, pattern
 
 
 # "Privacy", in English and in the scripts Indian sites use.
@@ -61,8 +61,8 @@ def reads_as_notice(headings: list[str], text: str) -> bool:
 
 
 def may_mention_personal_data(text: str) -> bool:
-    # The wording is English only, so a text in another script gets the benefit of the doubt.
-    return not is_latin(text) or mentions_personal_data(text)
+    # The wording is English only, so a text in another language gets the benefit of the doubt.
+    return not is_latin(text) or has_other_language(text) or mentions_personal_data(text)
 
 
 def mentions_personal_data(text: str) -> bool:

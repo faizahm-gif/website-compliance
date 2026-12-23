@@ -132,6 +132,8 @@ class NotAssessedReason(StrEnum):
     language = "language"
     robots = "robots"
     unreachable = "unreachable"
+    model = "model"
+    """The language model or the search model failed, which says nothing about the site."""
 
 
 class NotAssessedCheck(Model):

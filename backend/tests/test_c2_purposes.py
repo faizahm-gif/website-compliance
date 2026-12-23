@@ -122,7 +122,7 @@ def test_a_notice_in_another_language_is_not_judged(client, judge):
 def test_a_failing_model_leaves_the_other_results(client, judge):
     judge.answer = lambda *_: ModelUnavailable("offline")
     outcome, _, scan = c2(client)
-    assert outcome == "unclear"
+    assert outcome == "model"
     assert {"c1", "c6"} == {check["id"] for check in scan["passed"]}
     agent = privacy_agent(scan)
     assert agent["status"] == "failed" and "language model" in agent["note"]
@@ -184,19 +184,35 @@ HINDI = "हम आपका नाम और फ़ोन नंबर एक�
 ROMAN_HINDI = "Hum aapka naam aur phone number lete hain taaki hum aapka order aap tak pahuncha saken."
 
 
+ENGLISH = "<p>We care about your personal data and your trust in us.</p>" * 5
+LANGUAGES = "English हिन्दी தமிழ் తెలుగు বাংলা मराठी ગુજરાતી ಕನ್ನಡ മലയാളം ਪੰਜਾਬੀ ଓଡ଼ିଆ"
+
+
+@pytest.mark.parametrize("verdict", ["absent", "unclear"])
 @pytest.mark.parametrize(
     "text",
     [
         f"<p>{ROMAN_HINDI}</p>",
         f"<ul>{'<li>Shop for rugs</li>' * 40}</ul><p>{HINDI}</p>",
-        f"<p>We care about your personal data and your trust in us.</p><p>{HINDI}</p>",
+        f"{ENGLISH}<p>आप भारतीय डेटा संरक्षण बोर्ड से शिकायत कर सकते हैं।</p>",
+        f"{ENGLISH}<p>{'डेटा ' * 25}</p>",
+        f"{ENGLISH}<p>Aap Data Protection Board se shikayat kar sakte hain, aur hum madad karenge.</p>",
+        f"{'<p>हम आपका नाम लेते हैं</p>' * 8}<p>Sign up for our newsletter and get the best of our offers.</p>",
     ],
-    ids=["roman-hindi", "hindi-under-an-english-menu", "half-hindi"],
+    ids=["roman-hindi", "hindi-under-an-english-menu", "one-hindi-line", "one-long-hindi-line", "one-roman-hindi-line", "one-english-line"],
 )
-def test_nothing_is_called_missing_when_the_notice_is_not_all_english(client, judge, text):
-    judge.answer = says()
-    outcome, _, _ = c2(client, f"<h1>Privacy policy</h1><p>Your data</p>{text}")
-    assert outcome == "language"
+def test_a_notice_partly_in_another_language_has_no_findings_but_c1_and_c6(client, judge, text, verdict):
+    judge.answer = lambda *_: {"verdict": verdict}
+    _, _, scan = c2(client, f"<h1>Privacy policy</h1>{text}")
+    assert scan["findings"] == []
+    assert {check["id"]: check["reason"] for check in scan["notAssessed"]} == dict.fromkeys(["c2", "c3", "c4", "c5"], "language")
+
+
+def test_a_menu_of_languages_does_not_make_a_notice_foreign(client, judge):
+    judge.answer = lambda *_: {"verdict": "absent"}
+    menu = "".join(f"<li>{name}</li>" for name in LANGUAGES.split())
+    for text in (f"<p>{LANGUAGES}</p>", f"<ul>{menu}</ul>"):
+        assert c2(client, f"<h1>Privacy policy</h1>{text}{ENGLISH}")[0] == "findings"
 
 
 def test_a_list_cut_between_passages_keeps_its_introduction(client, judge):

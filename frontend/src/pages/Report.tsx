@@ -20,6 +20,7 @@ const NOT_ASSESSED_REASON: Record<NotAssessedReason, string> = {
   language: "Not all of the policy is in English, so its text could not be fully assessed.",
   robots: "The site's robots.txt does not allow the pages this check needs.",
   unreachable: "The pages this check needs could not be read.",
+  model: "The language model failed on this check, which says nothing about the website. Scan again to retry it.",
 };
 
 function exportJson(scan: Scan, laws: Law[], cite: (clauseId: string) => string) {
@@ -99,7 +100,6 @@ function ReportPage({ scan }: { scan: Scan }) {
     });
 
   const toReview = scan.notAssessed.length;
-  const modelFailed = scan.agents.some((a) => a.agent === "privacy" && a.status === "failed");
   const issues =
     scan.findings.length === 0
       ? "No potential issues found."
@@ -220,12 +220,6 @@ function ReportPage({ scan }: { scan: Scan }) {
           <p className="mt-1.5 max-w-[60ch] text-ink-soft">
             The scan could not decide these checks. They are not counted as potential issues.
           </p>
-          {modelFailed && (
-            <p className="mt-4 max-w-[60ch] rounded-lg border border-dashed border-ink/30 px-4 py-3">
-              The language model stopped working during this scan, so some of these checks were not carried out. This says
-              nothing about the website. Make sure the model is running, then scan again.
-            </p>
-          )}
           <ul className="mt-4 space-y-3">
             {scan.notAssessed.map((c) => (
               <li key={c.id} className="flex gap-3">

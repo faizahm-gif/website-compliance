@@ -102,7 +102,7 @@ class ScanRun:
             except ModelUnavailable as error:
                 logger.warning("Scan %s, check %s: %s", self.scan.id, check.id, error)
                 model_failed = True
-                outcome = check.not_assessed(NotAssessedReason.unclear)
+                outcome = check.not_assessed(NotAssessedReason.model)
             title = check.title
             if isinstance(outcome, Finding):
                 self.scan.findings.append(outcome)
@@ -119,7 +119,7 @@ class ScanRun:
         if self.scan.not_assessed:
             note += f", {len(self.scan.not_assessed)} to review"
         if model_failed:
-            await self._agent(AgentId.privacy, AgentStatus.failed, f"The language model could not be used for every check. {note}")
+            await self._agent(AgentId.privacy, AgentStatus.failed, f"The language model failed on some checks. {note}")
         else:
             await self._agent(AgentId.privacy, AgentStatus.done, note)
 
