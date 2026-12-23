@@ -19,4 +19,5 @@ Spec: `../spec.md`
 - python.org, started and followed in a browser: complete after 454 seconds. C1, C2, C5 and C6 passed, C3 and C4 went to review. Ollama used about 8 GB of memory.
 - The page noticed when the API stopped during a scan, and recovered when it was back.
 - An empty database got both laws. The crawler was refused access to the other containers and to the computer itself.
+- After the review fixes: with a model name that doesn't exist, everything still started, and a scan of example.com was decided by rule.
 - Not tried: another computer, Linux, macOS, or a graphics card.

@@ -1,11 +1,15 @@
 # Start everything with `docker compose up -d --wait`, then open http://localhost:8080.
 # For development, start only the database with `docker compose up -d --wait db`.
+
+# Fixed, so that the data doesn't seem lost when this folder gets another name.
+name: anupalan
+
 services:
   db:
     image: pgvector/pgvector:pg17
     environment:
       POSTGRES_USER: anupalan
-      POSTGRES_PASSWORD: anupalan # local development only
+      POSTGRES_PASSWORD: anupalan # Only this computer can reach the database.
       POSTGRES_DB: anupalan
     ports:
       - "127.0.0.1:${ANUPALAN_DB_PORT:-5432}:5432"
@@ -26,12 +30,18 @@ services:
       retries: 30
 
   # Runs once and stops. The model stays in the "ollama" volume.
-  language-model:
+  # Without it, the rules still check sites, so a failed download doesn't stop the rest from starting.
+  language-model-download:
     image: *ollama
     environment:
       OLLAMA_HOST: ollama:11434
       MODEL: &model ${ANUPALAN_JUDGE_MODEL:-qwen3:4b}
-    entrypoint: ["sh", "-c", 'ollama show "$$MODEL" > /dev/null 2>&1 || ollama pull "$$MODEL"']
+    entrypoint:
+      - sh
+      - -c
+      - |
+        ollama show "$$MODEL" > /dev/null 2>&1 || ollama pull "$$MODEL" ||
+          echo "The language model $$MODEL could not be downloaded. Run 'docker compose up -d --wait' again."
     depends_on:
       ollama: { condition: service_healthy }
 
@@ -59,11 +69,12 @@ services:
     volumes: *models
     depends_on:
       setup: { condition: service_completed_successfully }
-      language-model: { condition: service_completed_successfully }
+      language-model-download: { condition: service_completed_successfully }
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8000/api/laws', timeout=3)"]
-      interval: 3s
-      retries: 20
+      start_period: 60s
+      start_interval: 2s
+      interval: 1m
 
   web:
     build: ./frontend
@@ -72,9 +83,10 @@ services:
     depends_on:
       api: { condition: service_healthy }
     healthcheck:
-      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1/api/laws"]
-      interval: 3s
-      retries: 20
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1/"]
+      start_period: 30s
+      start_interval: 1s
+      interval: 1m
 
 volumes:
   db:

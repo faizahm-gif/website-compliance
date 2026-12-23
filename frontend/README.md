@@ -27,6 +27,6 @@ The button in the bottom right corner switches between light and dark. The site 
 
 ## Data
 
-`src/lib/api.ts` calls the backend through `/api`, which `vite.config.ts` proxies to port 8000. Progress arrives as Server-Sent Events carrying the whole scan. The browser stores only the IDs of scans started in it. The sample report is the one scan that doesn't come from the backend (`src/lib/sample.ts`).
+`src/lib/api.ts` calls the backend through `/api`, which `vite.config.ts` proxies to port 8000 in development, and `nginx.conf` to the backend's container in Docker. Progress arrives as Server-Sent Events carrying the whole scan. The browser stores only the IDs of scans started in it. The sample report is the one scan that doesn't come from the backend (`src/lib/sample.ts`).
 
 Types in `src/lib/types.ts` are generated from the backend's Pydantic contract, so never edit them by hand.

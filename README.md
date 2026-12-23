@@ -4,21 +4,30 @@ Scans a public website for potential gaps against India's Digital Personal Data 
 
 ## Start it
 
-You need [Docker](https://docs.docker.com/get-started/get-docker/) with Compose, about 20 GB of free disk space and at least 10 GB of memory for Docker. The website, its data and the models stay on this computer, and only this computer can open the address below.
+You need [Docker](https://docs.docker.com/get-started/get-docker/) with Compose, about 20 GB of free disk space and at least 10 GB of memory for Docker. Scans and models are stored on this computer, and only this computer can open the address below.
 
 ```bash
 docker compose up -d --wait
 ```
 
-Then open http://localhost:8080. The first start downloads about 7 GB, so it can take a long time. Follow the language model's download with `docker compose logs -f language-model`. Later starts take about half a minute and need no downloads.
+Then open http://localhost:8080. The first start downloads about 7 GB, so it can take a long time. Follow the language model's download with `docker compose logs -f language-model-download`. Later starts take about half a minute and need no downloads.
 
 | To | Run |
 |---|---|
+| try again after a failed or interrupted start | `docker compose up -d --wait` |
 | stop | `docker compose down` (scans and models are kept) |
 | get a newer version of the code running | `docker compose up -d --wait --build` |
-| delete everything, scans included | `docker compose down --volumes` |
+| delete everything, scans included | `docker compose down --volumes --rmi all` |
 
-Settings, as environment variables: `ANUPALAN_PORT` for another address than 8080, `ANUPALAN_DB_PORT` if something else uses port 5432, and `ANUPALAN_JUDGE_MODEL` for another [Ollama model](https://ollama.com/library).
+If port 8080 or 5432 is already in use, or to try another [Ollama model](https://ollama.com/library), put the settings to change in a file named `.env` in this folder, then start again:
+
+```
+ANUPALAN_PORT=8081
+ANUPALAN_DB_PORT=5433
+ANUPALAN_JUDGE_MODEL=qwen3:4b
+```
+
+If the language model can't be downloaded, the site still starts. Its reports then say which checks the model failed on.
 
 A scan takes several minutes without a graphics card, because the language model reads the site's privacy notice. Keep the computer awake until it ends.
 
@@ -28,13 +37,20 @@ On Windows, Docker can hold on to memory after large downloads. Restarting Docke
 
 Run the backend and frontend outside Docker, with only the database inside: see [backend/README.md](backend/README.md) and [frontend/README.md](frontend/README.md).
 
-To run the tests, with the backend set up as described there:
+To run the tests, first follow the setup in both, then:
 
 ```bash
 docker compose up -d --wait db
-cd backend && uv run pytest -n 4
-cd ../frontend && npm run build && npm run check:types
+
+cd backend
+uv run pytest -n 4
+
+cd ../frontend
+npm run build
+npm run check:types
 ```
+
+If you changed `ANUPALAN_DB_PORT`, the backend and its tests also need `ANUPALAN_DATABASE_URL`, for example `postgresql://anupalan:anupalan@127.0.0.1:5433/anupalan`.
 
 The tests use a scripted stand-in for the language model, so they need no Ollama. They do need the browser and the search model from the backend setup.
 
