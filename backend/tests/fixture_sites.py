@@ -31,6 +31,8 @@ def _serve(respond):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             requests.append(Request(self.path, self.headers.get("User-Agent", ""), time.monotonic(), self.command))
+            # Closing a connection with an unread body resets it, and the client may lose the answer.
+            self.rfile.read(int(self.headers.get("Content-Length", 0)))
             status, body = respond(self.path)
             location = body if status == 302 else None
             try:

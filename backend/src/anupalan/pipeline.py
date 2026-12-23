@@ -119,7 +119,7 @@ class ScanRun:
         if self.scan.not_assessed:
             note += f", {len(self.scan.not_assessed)} to review"
         if model_failed:
-            await self._agent(AgentId.privacy, AgentStatus.failed, f"The language model could not be used. {note}")
+            await self._agent(AgentId.privacy, AgentStatus.failed, f"The language model could not be used for every check. {note}")
         else:
             await self._agent(AgentId.privacy, AgentStatus.done, note)
 

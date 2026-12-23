@@ -115,6 +115,8 @@ def test_a_notice_in_another_language_is_not_judged(client, judge):
     outcome, _, scan = c2(client, "<h1>गोपनीयता नीति</h1><p>हम आपका नाम और फ़ोन नंबर एकत्र करते हैं।</p>")
     assert outcome == "language"
     assert {"c1", "c6"} == {check["id"] for check in scan["passed"]}
+    assert {check["id"]: check["reason"] for check in scan["notAssessed"]} == dict.fromkeys(["c2", "c3", "c4", "c5"], "language")
+    assert (scan["findings"], privacy_agent(scan)["status"]) == ([], "done")
 
 
 def test_a_failing_model_leaves_the_other_results(client, judge):

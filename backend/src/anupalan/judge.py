@@ -32,6 +32,10 @@ class ModelUnavailable(Exception):
     """A model couldn't be used, or its answer couldn't be read."""
 
 
+class ModelTimedOut(ModelUnavailable):
+    """The language model gave no answer in time."""
+
+
 class Judge(Protocol):
     async def judge(self, question: str, clauses: list[Clause], passages: list[str]) -> Judgement: ...
 
@@ -80,5 +84,7 @@ class OllamaJudge:
                 response = await client.post(f"{self._settings.ollama_url}/api/chat", json=request)
                 response.raise_for_status()
             return Judgement.model_validate_json(response.json()["message"]["content"])
-        except (httpx.HTTPError, TimeoutError, ValueError, KeyError) as error:
+        except TimeoutError as error:
+            raise ModelTimedOut(f"No answer in {self._settings.judge_timeout_seconds:g} seconds") from error
+        except (httpx.HTTPError, httpx.InvalidURL, ValueError, KeyError, TypeError) as error:
             raise ModelUnavailable(f"{type(error).__name__}: {error}") from error

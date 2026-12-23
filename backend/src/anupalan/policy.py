@@ -10,7 +10,7 @@ from psycopg_pool import ConnectionPool
 from anupalan.contract import Clause, TextEvidence
 from anupalan.crawler import Visit
 from anupalan.embeddings import embed_passages, embed_query
-from anupalan.judge import Judge, ModelUnavailable, Verdict
+from anupalan.judge import Judge, Judgement, ModelTimedOut, ModelUnavailable, Verdict
 from anupalan.quotes import PLAIN, is_denied, one_line, text_evidence
 from anupalan.wording import english_share, found
 
@@ -20,6 +20,8 @@ PASSAGE_LENGTH = 1000
 ROUNDS = (4, 10, 10)
 """How many passages the judge reads at a time. The first few usually hold the answer, and each takes seconds to read."""
 MIN_QUOTE_WORDS = 3
+MAX_TIMEOUTS = 2
+"""One may only mean that the computer went to sleep."""
 MAX_REPEATED_LINE = 200
 
 
@@ -77,6 +79,7 @@ class Policy:
         # Pages of one site repeat their menus and footers.
         self._passages = list(dict.fromkeys(p for notice in self._notices for p in split_passages(notice.text)))
         self._embedded = False
+        self._timeouts = 0
 
     @property
     def is_readable(self) -> bool:
@@ -101,7 +104,7 @@ class Policy:
         clauses = [self._clauses[clause_id] for clause_id in clause_ids]
         is_absent = not mentions and len(passages) <= sum(ROUNDS)
         for shown in filter(None, rounds):
-            judgement = await self._judge.judge(question.text, clauses, shown)
+            judgement = await self._ask_judge(question.text, clauses, shown)
             logger.info("Scan %s: %s, %r (%s)", self._scan_id, judgement.verdict, judgement.quote, judgement.reason)
             evidence = self._find(judgement.quote)
             if evidence and question.must_name and not found(question.must_name, evidence.marks[0]):
@@ -111,6 +114,16 @@ class Policy:
             # An answer of "nothing says so" that quotes something, real or invented, contradicts itself.
             is_absent = is_absent and judgement.verdict == Verdict.absent and not judgement.quote.strip()
         return Answer(Verdict.absent if is_absent else Verdict.unclear)
+
+    async def _ask_judge(self, question: str, clauses: list[Clause], passages: list[str]) -> Judgement:
+        """Gives up on a judge that hangs, or every question would wait minutes. Other failures are quick."""
+        if self._timeouts >= MAX_TIMEOUTS:
+            raise ModelUnavailable(f"It timed out {self._timeouts} times earlier in this scan")
+        try:
+            return await self._judge.judge(question, clauses, passages)
+        except ModelTimedOut:
+            self._timeouts += 1
+            raise
 
     async def _ranked(self, topic: str, wanted: list[str]) -> list[str]:
         """The wanted passages, those closest to the topic first.
