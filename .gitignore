@@ -12,3 +12,4 @@ dist/
 /evaluation/snapshots/
 /evaluation/label.html
 /evaluation/labels*.json
+/evaluation/results-*/
